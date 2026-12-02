@@ -27,15 +27,21 @@ are highlighted. This is an error-analysis interface; the manual graph is oracle
 context and not an extracted graph result.
 
 When `../cluster_results/manual20_qa_v2_evidence/results/qa_question_scores.csv`
-and `../cubicasa_benchmark/questions/manual20_qa_v2_candidate.csv` are present,
+and `../dataset/manually_labelled/questions/manual20_qa_v2_candidate.csv` are present,
 the **Evaluation set** selector defaults to the v2 condition-specific
 evidence-and-reasoning prompt run. The raw JSONL shards enable inspection of
 model citations and reasoning; without them, the dashboard shows evaluator scores only.
 
-The current condition-specific prompt run is loaded automatically when
-`../cluster_results/manual20_qa_v2_condition_specific_v1/` is present. It is
-preferred by default and can show raw JSONL evidence and reasoning when those
-shards are downloaded alongside `results/`.
+The current condition-specific prompt run is loaded automatically from
+`../cluster_results/manual20_qa_v3_prompt/` and is preferred by default. It
+shows raw JSONL evidence and reasoning alongside the evaluator scores.
+
+The completed graph-conditioned LoRA ablation at
+`../cluster_results/qa_image_only_1/` is also loaded automatically and is now
+the default QA view. Its diagnostic panel summarises per-condition errors,
+invalid outputs, category-level accuracy, and image-only-to-image+manual-graph
+fixes/regressions. Select **Only errors / disagreements** to inspect the
+corresponding questions with the floor-plan and manual-graph overlay.
 
 ## Review workflow
 
@@ -72,7 +78,7 @@ Version-1 point-only JSON imports are supported; missing geometry remains null. 
 
 ### Local folder saving
 
-When running `npm run dev` (or `npm run preview`), the editor uses `FYP/cubicasa_benchmark/` by default. After you complete an annotation and click **Confirm & save annotation**, it replaces the matching JSON in `cubicasa_benchmark/annotations/` and preserves the image in `cubicasa_benchmark/images/`. Use `FYP_ANNOTATION_ROOT` to point at a separate copy. Download JSON remains available as a manual backup.
+When running `npm run dev` (or `npm run preview`), the editor uses `FYP/dataset/manually_labelled/` by default. After you complete an annotation and click **Confirm & save annotation**, it replaces the matching JSON in `dataset/manually_labelled/annotations/` and preserves the image in `dataset/manually_labelled/images/`. Use `FYP_ANNOTATION_ROOT` to point at a separate copy. Download JSON remains available as a manual backup.
 
 Names combine the source directory when recognized from the exclusion manifest with the full SHA-256 image hash. Unregistered images use `plan--<hash>`; browsers do not reveal the original folder path. Different images with identical filenames stay separate. Re-uploading identical bytes reuses the stored image and reopens its annotation. A second tab with an outdated revision is blocked from overwriting newer work. Image copying does not itself add an entry to the training exclusion manifest.
 

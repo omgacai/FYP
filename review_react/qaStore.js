@@ -28,6 +28,16 @@ async function jsonl(directory){
   return records;
 }
 
+async function conditionJsonl(runDirectory,condition){
+  let names=[];try{names=(await fs.readdir(runDirectory)).filter(name=>name.startsWith(condition)&&name.endsWith('.jsonl')).sort();}catch(error){if(error.code==='ENOENT')return [];throw error;}
+  if(names.length){
+    const records=[];
+    for(const name of names){const text=await fs.readFile(path.join(runDirectory,name),'utf8');for(const line of text.split(/\r?\n/))if(line.trim())records.push(JSON.parse(line));}
+    return records;
+  }
+  return jsonl(path.join(runDirectory,condition));
+}
+
 function evidenceDisplay(record){
   if(!record.evidence||Array.isArray(record.evidence))return null;
   try{
@@ -53,16 +63,16 @@ async function loadV1(qaRoot,annotationRoot){
   return {title:'V1 answer-only prompt',description:'Original 100-question Manual20 run with raw model outputs.',questions:questions(questionRows),answers,conditions:['image_only','image_and_graph','graph_only'],hasRawOutputs:true};
 }
 
-async function loadV2(resultBase,annotationRoot,runName,title){
+async function loadV2(resultBase,annotationRoot,runName,title,questionName='manual20_qa_v2_candidate.csv'){
   const runDirectory=path.join(resultBase,runName);
   const resultDirectory=path.join(runDirectory,'results');
-  const questionFile=path.join(annotationRoot,'questions','manual20_qa_v2_candidate.csv');
+  const questionFile=path.join(annotationRoot,'questions',questionName);
   const questionText=await fs.readFile(questionFile,'utf8');
   const rawConditions={image_only:'image_only',image_graph:'image_graph',graph_only:'graph_only'};
   const answers={image_only:{},image_graph:{},graph_only:{}};
   let rawCount=0;
   for(const [condition,directory] of Object.entries(rawConditions)){
-    const records=await jsonl(path.join(runDirectory,directory));
+    const records=await conditionJsonl(runDirectory,directory);
     rawCount+=records.length;
     answers[condition]=Object.fromEntries(records.map(record=>[record.question_id,rawAnswer(record)]));
   }
@@ -70,7 +80,7 @@ async function loadV2(resultBase,annotationRoot,runName,title){
     const rawRecords=Object.values(answers).flatMap(records=>Object.values(records));
     const hasEvidenceReasoning=rawRecords.some(record=>record.evidence||record.reasoning);
     return hasEvidenceReasoning
-      ?{title,description:'Five-category v2 run with raw answers, cited evidence, and reasoning.',questions:questions(parseCsv(questionText)),answers,conditions:['image_only','image_graph','graph_only'],hasRawOutputs:true}
+      ?{title,description:'Three-condition QA run with raw answers, cited evidence, and reasoning.',questions:questions(parseCsv(questionText)),answers,conditions:['image_only','image_graph','graph_only'],hasRawOutputs:true}
       :{title:'V2 answer-only run',description:'Five-category v2 question set, but the SOC run used the earlier answer-only prompt. No evidence or reasoning was requested; rerun after syncing the updated QA runner.',questions:questions(parseCsv(questionText)),answers,conditions:['image_only','image_graph','graph_only'],hasRawOutputs:true};
   }
 
@@ -88,6 +98,8 @@ export function qaStore(annotationRoot,qaRoot){
     try{
       if(req.method!=='GET'){res.statusCode=405;return res.end('GET required');}
       const datasets={manual20_v1:await loadV1(qaRoot,annotationRoot)};
+      try{datasets.manual20_v3_lora=await loadV2(path.dirname(qaRoot),annotationRoot,'qa_image_only_1','Manual20 v3 · graph-conditioned LoRA ablation','manual20_qa_v3_candidate.csv');}catch(error){if(error.code!=='ENOENT')throw error;}
+      try{datasets.manual20_v3_prompt=await loadV2(path.dirname(qaRoot),annotationRoot,'manual20_qa_v3_prompt','V2 condition-specific evidence prompt (v1; 7 Oct run)');}catch(error){if(error.code!=='ENOENT')throw error;}
       try{datasets.manual20_v2_evidence=await loadV2(path.dirname(qaRoot),annotationRoot,'manual20_qa_v2_evidence','V2 condition-specific evidence prompt (v1)');}catch(error){if(error.code!=='ENOENT')throw error;}
       try{datasets.manual20_v2_evidence_aliases_v2=await loadV2(path.dirname(qaRoot),annotationRoot,'manual20_qa_v2_evidence_aliases_v2','V2 compact-alias evidence + reasoning');}catch(error){if(error.code!=='ENOENT')throw error;}
       try{datasets.manual20_v2_condition_specific_v1=await loadV2(path.dirname(qaRoot),annotationRoot,'manual20_qa_v2_condition_specific_v1','V2 condition-specific evidence prompt (v1)');}catch(error){if(error.code!=='ENOENT')throw error;}

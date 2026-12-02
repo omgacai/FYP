@@ -9,8 +9,8 @@ used in a benchmark.
 
 Example:
     python3 -m retrieval_app.scripts.generate_manual_graph_qa \
-      --input-dir cubicasa_benchmark/annotations \
-      --output cubicasa_benchmark/questions/manual20_qa_v1.csv \
+      --input-dir dataset/manually_labelled/annotations \
+      --output dataset/manually_labelled/questions/manual20_qa_v1.csv \
       --per-plan 5
 """
 
@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 
-GENERATOR_VERSION = "manual-graph-qa/2"
+GENERATOR_VERSION = "manual-graph-qa/3"
 ACCESS_RELATIONS = {"connected_by_door", "open_connected"}
 COUNTABLE_TYPES = {"Bedroom", "Bath", "Kitchen", "LivingRoom", "Dining", "Corridor", "Entry"}
 SELECTED_CATEGORIES = (
@@ -46,6 +46,7 @@ TYPE_PLURALS = {
     "Corridor": "corridors",
     "Entry": "entries",
 }
+RELATIVE_POSITION_MIN_DELTA = 0.18
 
 
 @dataclass(frozen=True)
@@ -216,6 +217,22 @@ def shortest_path(neighbors: dict[str, list[tuple[str, Relation]]], start: str, 
     return list(reversed(nodes)), list(reversed(edges))
 
 
+def relative_position(a: Room, b: Room, minimum_delta: float = RELATIVE_POSITION_MIN_DELTA) -> str | None:
+    """Return a cardinal or diagonal position of ``a`` relative to ``b``.
+
+    Coordinates are normalised image coordinates: x increases to the right and
+    y increases downward. A pair is diagonal only when both axes are separated
+    by at least ``minimum_delta``; otherwise the one clearly separated axis is
+    used. Near-coincident room centres are intentionally excluded.
+    """
+    dx, dy = a.x - b.x, a.y - b.y
+    horizontal = "left" if dx <= -minimum_delta else "right" if dx >= minimum_delta else None
+    vertical = "top" if dy <= -minimum_delta else "bottom" if dy >= minimum_delta else None
+    if horizontal and vertical:
+        return f"{vertical}_{horizontal}"
+    return horizontal or vertical
+
+
 def generate_candidates(plan: Plan, include_unknown: bool) -> dict[str, list[dict[str, str]]]:
     """Create candidates in fixed buckets; selection later enforces diversity."""
     rooms = plan.room_by_id()
@@ -264,21 +281,18 @@ def generate_candidates(plan: Plan, include_unknown: bool) -> dict[str, list[dic
                         answerability="unknown",
                     ))
 
-    # D2 — relative direction, only when the room centres are clearly separated.
+    # D2 — eight-way relative position, only when at least one centroid axis is
+    # clearly separated. Diagonals require meaningful separation on both axes.
     for index, a in enumerate(plan.rooms):
         for b in plan.rooms[index + 1:]:
-            dx, dy = a.x - b.x, a.y - b.y
-            if abs(dx) >= 0.18 and abs(dx) >= abs(dy):
-                answer = "left" if dx < 0 else "right"
-            elif abs(dy) >= 0.18:
-                answer = "above" if dy < 0 else "below"
-            else:
+            answer = relative_position(a, b)
+            if answer is None:
                 continue
             buckets["D2"].append(candidate(
                 plan, category="relative_position", difficulty="D2",
                 question=f"Where is {a.label} relative to {b.label}?", answer=answer,
                 answer_format="direction", node_ids=[a.id, b.id],
-                source_rule=f"centroid_direction({a.id},{b.id},min_delta=0.18)",
+                source_rule=f"centroid_eight_way_position({a.id},{b.id},min_delta={RELATIVE_POSITION_MIN_DELTA})",
             ))
 
     # D3 — existential, typed access constraint.  It uses a relation plus room type.

@@ -13,10 +13,10 @@
 
 set -euo pipefail
 
-PROJECT_DIR="${PROJECT_DIR:-$HOME/vlm}"
-REPO_DIR="${REPO_DIR:-$PROJECT_DIR/code/FYP}"
-CACHE_ROOT="${CACHE_ROOT:-$HOME/aigc-storage/fyp-model-cache}"
-VENV_DIR="${VENV_DIR:-$HOME/aigc-storage/fyp-envs/qwen-a100-cu121}"
+PROJECT_DIR="${PROJECT_DIR:-$HOME}"
+REPO_DIR="${REPO_DIR:-$PROJECT_DIR/FYP}"
+CACHE_ROOT="${CACHE_ROOT:-$HOME/model-cache}"
+VENV_DIR="${VENV_DIR:-$HOME/envs/qwen-a100-cu121}"
 READY_FILE="$VENV_DIR/.ready"
 
 mkdir -p "$REPO_DIR/slurm/logs" "$CACHE_ROOT/pip"

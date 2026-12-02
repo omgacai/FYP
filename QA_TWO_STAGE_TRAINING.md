@@ -19,11 +19,11 @@ open passages are unknown.
 On SOC, create a fresh SFT dataset before training:
 
 ```bash
-cd ~/vlm/code/FYP
+cd ~/FYP
 git pull --ff-only
 
-export CANONICAL_CORPUS=~/vlm/data/cubicasa5k/derived_full_v1/canonical.jsonl
-export QA_SFT_OUT=~/vlm/data/qwen_qa_sft/cubigraph_v2_door_only_3q_image_graph_v1
+export CANONICAL_CORPUS=~/data/cubicasa5k/derived_full_v1/canonical.jsonl
+export QA_SFT_OUT=~/data/qwen_qa_sft/cubigraph_v2_door_only_3q_image_graph_v1
 export QA_INPUT_CONDITION=image_graph
 export QA_TOPOLOGY_POLICY=door_only
 
@@ -35,10 +35,10 @@ After it succeeds, inspect `dataset_manifest.json`; it must report
 overwrite the previous image-only or image+graph adapters.
 
 ```bash
-export CUBICASA_ROOT=~/vlm/data/cubicasa5k
-export QA_SFT_DATASET_DIR=~/vlm/data/qwen_qa_sft/cubigraph_v2_door_only_3q_image_graph_v1
+export CUBICASA_ROOT=~/data/cubicasa5k
+export QA_SFT_DATASET_DIR=~/data/qwen_qa_sft/cubigraph_v2_door_only_3q_image_graph_v1
 export QA_RUN_NAME=cubigraph_v2_door_only_image_graph_batch4_3epochs_v1
-export QA_OUTPUT_DIR=~/vlm/outputs/qwen_qa_lora/$QA_RUN_NAME
+export QA_OUTPUT_DIR=~/outputs/qwen_qa_lora/$QA_RUN_NAME
 export QA_INPUT_CONDITION=image_graph
 export QA_EPOCHS=3
 export QA_PER_DEVICE_TRAIN_BATCH_SIZE=4
@@ -73,8 +73,8 @@ Build it with `--topology-policy reviewed_complete` only from that reviewed
 canonical corpus:
 
 ```bash
-export CANONICAL_CORPUS=~/vlm/data/cubicasa5k/codex_topology_100/canonical.jsonl
-export QA_SFT_OUT=~/vlm/data/qwen_qa_sft/codex_topology_100_complete_image_graph_v1
+export CANONICAL_CORPUS=~/data/cubicasa5k/codex_topology_100/canonical.jsonl
+export QA_SFT_OUT=~/data/qwen_qa_sft/codex_topology_100_complete_image_graph_v1
 export QA_INPUT_CONDITION=image_graph
 export QA_TOPOLOGY_POLICY=positive_access_silver
 export QA_EDGE_FIELD=reviewed_edges

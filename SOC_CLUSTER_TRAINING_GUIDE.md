@@ -232,7 +232,7 @@ diagnose the first reproducible error instead.
 
 ## Confirmed SOC PyTorch fix — 2026-09-21
 
-Reuse `~/aigc-storage/fyp-envs/qwen-a100-cu121/bin/python` on an **x86-64** GPU node. The user confirmed **PyTorch 2.5.1+cu121**, **xgph1**, **NVIDIA A100 80GB PCIe**, and CUDA tensor output `[2.0, 4.0, 6.0]`. No Torch installation was required. The user explicitly requests **no Torch reinstallation**.
+Reuse `~/envs/qwen-a100-cu121/bin/python` on an **x86-64** GPU node. The user confirmed **PyTorch 2.5.1+cu121**, **xgph1**, **NVIDIA A100 80GB PCIe**, and CUDA tensor output `[2.0, 4.0, 6.0]`. No Torch installation was required. The user explicitly requests **no Torch reinstallation**.
 
 **xgpj0 is aarch64 (ARM)**. It cannot load the x86-64 Torch binaries: import reported missing `libtorch_global_deps.so` even though the file existed, `file` identified x86-64 ELF, and `ldd` said `not a dynamic executable`. Check `uname -m` before diagnosing package corruption. Requesting an A100 GPU alone does not guarantee an x86-64 CPU.
 
@@ -248,7 +248,7 @@ Availability can change; select another verified x86-64 GPU node if needed. Insi
 ```bash
 hostname
 uname -m
-export EGTR_PYTHON="$HOME/aigc-storage/fyp-envs/qwen-a100-cu121/bin/python"
+export EGTR_PYTHON="$HOME/envs/qwen-a100-cu121/bin/python"
 "$EGTR_PYTHON" - <<'CHECK'
 import torch
 print(torch.__version__)

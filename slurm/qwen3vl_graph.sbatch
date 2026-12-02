@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Direct Qwen floorplan-image-to-graph experiment. Submit from ~/vlm/code/FYP.
+# Direct Qwen floorplan-image-to-graph experiment. Submit from ~/FYP.
 # Override VLM_MANIFEST, VLM_MODE, VLM_REPRESENTATION, VLM_PROMPT_VERSION,
 # VLM_SUPPORT, VLM_LIMIT, VLM_RUN_NAME, VLM_SHARD_INDEX, and VLM_NUM_SHARDS
 # with sbatch --export.
@@ -15,10 +15,10 @@
 
 set -euo pipefail
 
-PROJECT_DIR="${PROJECT_DIR:-$HOME/vlm}"
-REPO_DIR="${REPO_DIR:-$PROJECT_DIR/code/FYP}"
-CACHE_ROOT="${CACHE_ROOT:-$HOME/aigc-storage/fyp-model-cache}"
-VENV_DIR="${VENV_DIR:-$HOME/aigc-storage/fyp-envs/qwen-a100-cu121}"
+PROJECT_DIR="${PROJECT_DIR:-$HOME}"
+REPO_DIR="${REPO_DIR:-$PROJECT_DIR/FYP}"
+CACHE_ROOT="${CACHE_ROOT:-$HOME/model-cache}"
+VENV_DIR="${VENV_DIR:-$HOME/envs/qwen-a100-cu121}"
 VLM_MODE="${VLM_MODE:-zero}"
 VLM_REPRESENTATION="${VLM_REPRESENTATION:-semantic}"
 VLM_PROMPT_VERSION="${VLM_PROMPT_VERSION:-baseline}"

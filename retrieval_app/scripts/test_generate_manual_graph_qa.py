@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from retrieval_app.scripts.generate_manual_graph_qa import generate, generate_candidates, load_plan
+from retrieval_app.scripts.generate_manual_graph_qa import generate, generate_candidates, load_plan, relative_position
 
 
 def annotation(*, all_pairs_reviewed: bool = False) -> dict:
@@ -63,6 +63,14 @@ class GenerateManualGraphQATest(unittest.TestCase):
             for rows in buckets.values()
             for row in rows
         ))
+
+    def test_relative_positions_include_diagonals_and_cardinals(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "demo.graph.json"
+            path.write_text(json.dumps(annotation()), encoding="utf-8")
+            rooms = load_plan(path).room_by_id()
+        self.assertEqual(relative_position(rooms["bedroom"], rooms["entry"]), "top_right")
+        self.assertEqual(relative_position(rooms["bedroom"], rooms["kitchen"]), "top")
 
     def test_seeded_selection_is_reproducible_and_recorded(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

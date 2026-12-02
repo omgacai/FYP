@@ -10,10 +10,10 @@
 #SBATCH --error=slurm/logs/qwen-qa-lora-%j.err
 
 set -euo pipefail
-PROJECT_DIR="${PROJECT_DIR:-$HOME/vlm}"
-REPO_DIR="${REPO_DIR:-$PROJECT_DIR/code/FYP}"
-VENV_DIR="${VENV_DIR:-$HOME/aigc-storage/fyp-envs/qwen-a100-cu121}"
-CACHE_ROOT="${CACHE_ROOT:-$HOME/aigc-storage/fyp-model-cache}"
+PROJECT_DIR="${PROJECT_DIR:-$HOME}"
+REPO_DIR="${REPO_DIR:-$PROJECT_DIR/FYP}"
+VENV_DIR="${VENV_DIR:-$HOME/envs/qwen-a100-cu121}"
+CACHE_ROOT="${CACHE_ROOT:-$HOME/model-cache}"
 CUBICASA_ROOT="${CUBICASA_ROOT:?Set CUBICASA_ROOT to the CubiCasa corpus root}"
 QA_SFT_DATASET_DIR="${QA_SFT_DATASET_DIR:?Set QA_SFT_DATASET_DIR to the generated QA SFT directory}"
 QA_RUN_NAME="${QA_RUN_NAME:?Set QA_RUN_NAME to a fresh descriptive name}"

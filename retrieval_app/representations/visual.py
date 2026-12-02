@@ -16,7 +16,7 @@ class ClipVisualTextEncoder:
         except ImportError as exc:
             raise RuntimeError(
                 "Install optional retrieval dependencies with "
-                "`python -m pip install -r requirements_retrieval.txt`."
+                "`python -m pip install -r requirements.txt`."
             ) from exc
         self.torch = torch
         self.open_clip = open_clip

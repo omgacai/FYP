@@ -14,7 +14,7 @@ buyer query
 
 ```bash
 cd /Users/numkoos/Downloads/FYP
-python3 -m pip install -r requirements_retrieval.txt
+python3 -m pip install -r requirements.txt
 python3 -m streamlit run retrieval_app/app.py
 ```
 
@@ -55,11 +55,11 @@ floor-plan image before the QA set is frozen.
 
 ```bash
 python3 -m retrieval_app.scripts.generate_manual_graph_qa \
-  --input-dir cubicasa_benchmark/annotations \
-  --output cubicasa_benchmark/questions/manual20_qa_v2_candidate.csv \
+  --input-dir dataset/manually_labelled/annotations \
+  --output dataset/manually_labelled/questions/manual20_qa_v3_candidate.csv \
   --per-plan 5 \
   --selection-seed 20261006 \
-  --benchmark-version v2
+  --benchmark-version v3
 ```
 
 The generator targets exactly five questions per plan: one each from `count`,
@@ -72,6 +72,10 @@ instead. It does **not** turn absent edges into `no`, because the current Manual
 records have `all_pairs_reviewed: false`. Add `--include-unknown` only when you
 want explicit incomplete-evidence examples. Every generated row has
 `needs_human_review=true`; review and freeze the CSV before running QA models.
+Relative-position answers use eight centroid-based labels: `top`, `bottom`,
+`left`, `right`, `top_left`, `top_right`, `bottom_left`, and `bottom_right`.
+A diagonal requires a centroid separation of at least 0.18 on both axes;
+otherwise a clearly separated single axis gives a cardinal label.
 For shortest-path questions, the generator considers every labelled room pair
 and chooses the largest supported transition count; a direct path with answer
 `1` is used when that is all the reviewed graph supports.
@@ -83,15 +87,15 @@ answer-repair calls: malformed output is saved and scored as invalid/wrong.
 Keep Qwen model, prompt, pixel limit, decoding, and the frozen CSV identical
 for every condition.
 
-After syncing `cubicasa_benchmark/` to SOC, submit a four-way array for each
-condition. This example assumes the bundle is at `~/vlm/data/manual20`:
+After syncing `dataset/manually_labelled/` to SOC, submit a four-way array for each
+condition. This example assumes the bundle is at `~/data/manual20`:
 
 ```bash
-cd ~/vlm/code/FYP
-export QA_QUESTIONS=~/vlm/data/manual20/questions/manual20_qa_v1.csv
-export QA_ANNOTATIONS_DIR=~/vlm/data/manual20/annotations
-export QA_IMAGES_DIR=~/vlm/data/manual20/images
-export QA_OUTPUT_DIR=~/vlm/outputs/manual20_qa/image_only
+cd ~/FYP
+export QA_QUESTIONS=~/data/manual20/questions/manual20_qa_v1.csv
+export QA_ANNOTATIONS_DIR=~/data/manual20/annotations
+export QA_IMAGES_DIR=~/data/manual20/images
+export QA_OUTPUT_DIR=~/outputs/manual20_qa/image_only
 export QA_CONDITION=image_only
 sbatch --array=0-3 slurm/qwen3vl_qa.sbatch
 ```
@@ -100,7 +104,7 @@ For the gold-graph upper bound, change only the input condition and output
 location:
 
 ```bash
-export QA_OUTPUT_DIR=~/vlm/outputs/manual20_qa/image_gold
+export QA_OUTPUT_DIR=~/outputs/manual20_qa/image_gold
 export QA_CONDITION=image_graph
 export QA_GRAPH_DIR="$QA_ANNOTATIONS_DIR"
 export QA_GRAPH_SOURCE=gold_manual
@@ -116,8 +120,8 @@ preserves these fields and validates graph citations when a graph is supplied;
 scoring still uses only the normalized `answer` field.
 
 ```bash
-export QA_QUESTIONS=~/vlm/data/manual20/questions/manual20_qa_v2_candidate.csv
-export QA_OUTPUT_DIR=~/vlm/outputs/manual20_qa_v2_evidence/image_gold
+export QA_QUESTIONS=~/data/manual20/questions/manual20_qa_v3_candidate.csv
+export QA_OUTPUT_DIR=~/outputs/manual20_qa_v2_evidence/image_gold
 export QA_CONDITION=image_graph
 export QA_GRAPH_DIR="$QA_ANNOTATIONS_DIR"
 export QA_GRAPH_SOURCE=gold_manual
@@ -135,9 +139,9 @@ the same array. The evaluator accepts shards directly:
 ```bash
 python -m retrieval_app.scripts.evaluate_qa \
   --questions "$QA_QUESTIONS" \
-  --predictions ~/vlm/outputs/manual20_qa/image_only/*.jsonl \
-  --predictions ~/vlm/outputs/manual20_qa/image_gold/*.jsonl \
-  --output-dir ~/vlm/outputs/manual20_qa/results
+  --predictions ~/outputs/manual20_qa/image_only/*.jsonl \
+  --predictions ~/outputs/manual20_qa/image_gold/*.jsonl \
+  --output-dir ~/outputs/manual20_qa/results
 ```
 
 It writes `qa_metrics.json` and a per-question CSV. Its headline is plan-macro
@@ -152,9 +156,9 @@ uncertain pairs, and aligned graph edit cost:
 
 ```bash
 node review_react/scripts/evaluate-benchmark.mjs \
-  --root ~/vlm/data/manual20 \
+  --root ~/data/manual20 \
   --relation-mode access \
-  --output ~/vlm/outputs/manual20_qa/graph_metrics.json
+  --output ~/outputs/manual20_qa/graph_metrics.json
 ```
 
 ## Derive a versioned CubiGraph corpus
@@ -213,17 +217,17 @@ and count against valid-JSON rate.
 
 ### Cluster install (Qwen3-VL 8B)
 
-First inspect storage. The model is large, so keep Hugging Face files out of the
-login-home quota. Replace `~/aigc-storage` only if your quota check confirms it is
-the larger filesystem.
+First inspect storage. Everything lives under the home folder (`~/FYP`, `~/data`,
+`~/outputs`, `~/envs`, `~/model-cache`); the model and env need about 25 GB, so
+confirm the home quota has room.
 
 ```bash
-df -h ~/vlm ~/aigc-storage
-mkdir -p ~/aigc-storage/fyp-model-cache/huggingface ~/vlm/outputs/vlm_graph
-export HF_HOME=~/aigc-storage/fyp-model-cache/huggingface
+df -h ~; quota -s
+mkdir -p ~/model-cache/huggingface ~/outputs/vlm_graph
+export HF_HOME=~/model-cache/huggingface
 export TOKENIZERS_PARALLELISM=false
 
-cd ~/vlm/code/FYP
+cd ~/FYP
 mkdir -p slurm/logs
 
 # Never run `pip install torch` on xlogin. Build the CUDA PyTorch environment once
@@ -234,7 +238,7 @@ sbatch slurm/bootstrap_qwen_a100_env.sbatch
 Wait for the bootstrap job to finish, then confirm this file exists:
 
 ```bash
-test -f ~/aigc-storage/fyp-envs/qwen-a100-cu121/.ready && echo "Qwen environment ready"
+test -f ~/envs/qwen-a100-cu121/.ready && echo "Qwen environment ready"
 ```
 
 Sync this code from the Mac before running the commands below. Use a GPU allocation
@@ -243,14 +247,14 @@ on the cluster; do **not** run the 8B model on `xlogin`.
 ### Zero-shot smoke test
 
 ```bash
-cd ~/vlm/code/FYP
-export HF_HOME=~/aigc-storage/fyp-model-cache/huggingface
+cd ~/FYP
+export HF_HOME=~/model-cache/huggingface
 
 # Run this inside an allocated GPU shell, with the same model and settings for every plan.
 python -m retrieval_app.scripts.run_qwen_graph \
-  --manifest ~/vlm/data/cubicasa5k/manifests/cubicasa_cubigraph_v1_20.jsonl \
-  --corpus-root ~/vlm/data/cubicasa5k \
-  --output ~/vlm/outputs/vlm_graph/qwen3vl8b_zero_20.jsonl \
+  --manifest ~/data/cubicasa5k/manifests/cubicasa_cubigraph_v1_20.jsonl \
+  --corpus-root ~/data/cubicasa5k \
+  --output ~/outputs/vlm_graph/qwen3vl8b_zero_20.jsonl \
   --mode zero \
   --limit 20
 ```
@@ -264,7 +268,7 @@ For the SoC A100-80 environment, an equivalent Slurm job is included at
 Validate the GPU request, then submit it:
 
 ```bash
-cd ~/vlm/code/FYP
+cd ~/FYP
 mkdir -p slurm/logs
 bash -n slurm/qwen3vl_graph.sbatch
 sbatch --test-only slurm/qwen3vl_graph.sbatch
@@ -287,11 +291,11 @@ among the 20 evaluation plans. Then run the same test images and decoding settin
 
 ```bash
 python -m retrieval_app.scripts.run_qwen_graph \
-  --manifest ~/vlm/data/cubicasa5k/manifests/cubicasa_cubigraph_v1_20.jsonl \
-  --corpus-root ~/vlm/data/cubicasa5k \
-  --output ~/vlm/outputs/vlm_graph/qwen3vl8b_few2_20.jsonl \
+  --manifest ~/data/cubicasa5k/manifests/cubicasa_cubigraph_v1_20.jsonl \
+  --corpus-root ~/data/cubicasa5k \
+  --output ~/outputs/vlm_graph/qwen3vl8b_few2_20.jsonl \
   --mode few \
-  --support-manifest ~/vlm/data/cubicasa5k/manifests/vlm_support_2_gold.jsonl \
+  --support-manifest ~/data/cubicasa5k/manifests/vlm_support_2_gold.jsonl \
   --limit 20
 ```
 
@@ -299,10 +303,10 @@ python -m retrieval_app.scripts.run_qwen_graph \
 
 ```bash
 python -m retrieval_app.scripts.evaluate_vlm_graph \
-  --predictions ~/vlm/outputs/vlm_graph/qwen3vl8b_zero_20.jsonl \
-  --manifest ~/vlm/data/cubicasa5k/manifests/cubicasa_cubigraph_v1_20.jsonl \
-  --corpus-root ~/vlm/data/cubicasa5k \
-  --output ~/vlm/outputs/vlm_graph/qwen3vl8b_zero_20_metrics.json
+  --predictions ~/outputs/vlm_graph/qwen3vl8b_zero_20.jsonl \
+  --manifest ~/data/cubicasa5k/manifests/cubicasa_cubigraph_v1_20.jsonl \
+  --corpus-root ~/data/cubicasa5k \
+  --output ~/outputs/vlm_graph/qwen3vl8b_zero_20_metrics.json
 ```
 
 This reports valid JSON rate, room-count error, and typed edge precision/recall/F1.
@@ -335,10 +339,10 @@ for your manual gold decisions.
 
 ```bash
 python -m retrieval_app.scripts.build_vlm_review \
-  --predictions ~/vlm/outputs/vlm_graph/qwen3vl8b_zero_20.jsonl \
-  --manifest ~/vlm/data/cubicasa5k/manifests/cubicasa_cubigraph_v1_20.jsonl \
-  --corpus-root ~/vlm/data/cubicasa5k \
-  --output-dir ~/vlm/outputs/vlm_graph/review_zero_5 \
+  --predictions ~/outputs/vlm_graph/qwen3vl8b_zero_20.jsonl \
+  --manifest ~/data/cubicasa5k/manifests/cubicasa_cubigraph_v1_20.jsonl \
+  --corpus-root ~/data/cubicasa5k \
+  --output-dir ~/outputs/vlm_graph/review_zero_5 \
   --limit 5
 ```
 

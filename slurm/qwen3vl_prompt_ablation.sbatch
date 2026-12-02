@@ -2,7 +2,7 @@
 # End-to-end CubiCasa -> CubiGraph -> Qwen experiment. It first builds a small
 # source manifest and CubiGraph silver graph, then compares direct Qwen graph
 # extraction, CubiCasa few-shot extraction, and fixed-node silver-graph correction.
-# Submit from ~/vlm/code/FYP. VLM_SUPPORT contains one or two support examples.
+# Submit from ~/FYP. VLM_SUPPORT contains one or two support examples.
 # Example:
 # sbatch --export=ALL,VLM_SUPPORT=/path/support.jsonl,VLM_LIMIT=20 slurm/qwen3vl_prompt_ablation.sbatch
 #SBATCH --job-name=qwen3vl-prompt-ablation
@@ -18,10 +18,10 @@
 
 set -euo pipefail
 
-PROJECT_DIR="${PROJECT_DIR:-$HOME/vlm}"
-REPO_DIR="${REPO_DIR:-$PROJECT_DIR/code/FYP}"
-CACHE_ROOT="${CACHE_ROOT:-$HOME/aigc-storage/fyp-model-cache}"
-VENV_DIR="${VENV_DIR:-$HOME/aigc-storage/fyp-envs/qwen-a100-cu121}"
+PROJECT_DIR="${PROJECT_DIR:-$HOME}"
+REPO_DIR="${REPO_DIR:-$PROJECT_DIR/FYP}"
+CACHE_ROOT="${CACHE_ROOT:-$HOME/model-cache}"
+VENV_DIR="${VENV_DIR:-$HOME/envs/qwen-a100-cu121}"
 VLM_SUPPORT="${VLM_SUPPORT:?Set VLM_SUPPORT to one or two spatial support examples}"
 VLM_LIMIT="${VLM_LIMIT:-20}"
 VLM_RUN_PREFIX="${VLM_RUN_PREFIX:-qwen3vl8b_spatial_prompt_ablation}"

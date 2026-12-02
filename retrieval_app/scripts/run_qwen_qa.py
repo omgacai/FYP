@@ -63,8 +63,8 @@ PROMPT_SPECS = {
         includes_graph=False,
         evidence_kind="visual_observations",
         example=(
-            '{"answer":"above","evidence":["Bedroom 2 is drawn higher on the plan than Entry 2."],'
-            '"reasoning":"Bedroom 2 is vertically above Entry 2 in the floor-plan layout."}'
+            '{"answer":"top_right","evidence":["Bedroom 2 is drawn above and to the right of Entry 2."],'
+            '"reasoning":"Bedroom 2 is in the top-right position relative to Entry 2 in the floor-plan layout."}'
         ),
     ),
     "graph_only": PromptSpec(
@@ -151,7 +151,9 @@ def parse_response(raw: str, answer_format: str, condition: str) -> tuple[Any | 
         if isinstance(answer, str) and answer.strip().lstrip("-").isdigit(): return str(int(answer.strip())), evidence, reasoning, None
     if answer_format == "yes_no_unknown" and isinstance(answer, str) and answer.strip().lower() in {"yes", "no", "unknown"}:
         return answer.strip().lower(), evidence, reasoning, None
-    if answer_format == "direction" and isinstance(answer, str) and answer.strip().lower() in {"left", "right", "above", "below"}:
+    if answer_format == "direction" and isinstance(answer, str) and answer.strip().lower() in {
+        "top", "bottom", "left", "right", "top_left", "top_right", "bottom_left", "bottom_right",
+    }:
         return answer.strip().lower(), evidence, reasoning, None
     if answer_format == "room_id_list" and isinstance(answer, list) and all(isinstance(item, str) for item in answer):
         return sorted(answer), evidence, reasoning, None
@@ -187,7 +189,8 @@ def make_messages(row: dict[str, str], condition: str, image_path: Path, graph_d
         f"Question: {row['question']}",
         question_note,
         f"Required answer format: {row['answer_format']}. "
-        "Use yes/no/unknown for yes_no_unknown; a base-10 integer for integer; left/right/above/below for direction; "
+        "Use yes/no/unknown for yes_no_unknown; a base-10 integer for integer; "
+        "top/bottom/left/right/top_left/top_right/bottom_left/bottom_right for direction; "
         "or a JSON array for room_id_list.",
         f"Example: {spec.example}",
     ) if part)})

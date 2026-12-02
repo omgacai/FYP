@@ -25,13 +25,13 @@ Run these on the SOC login node only for a 20-record validation of the data
 contract; use a batch job for the full 5K corpus.
 
 ```bash
-cd ~/vlm/code/FYP
-source ~/aigc-storage/fyp-envs/qwen-a100-cu121/bin/activate
+cd ~/FYP
+source ~/envs/qwen-a100-cu121/bin/activate
 
-export DERIVED_ROOT=~/vlm/data/cubicasa5k/derived
+export DERIVED_ROOT=~/data/cubicasa5k/derived
 export CANONICAL_CORPUS="$DERIVED_ROOT/cubicasa_egtr_canonical.jsonl"
-export EXCLUSIONS=~/vlm/code/FYP/cubicasa_eval/exclusion_manifest.json
-export SFT_OUT=~/vlm/data/qwen_graph_sft/smoke20
+export EXCLUSIONS=~/FYP/cubicasa_eval/exclusion_manifest.json
+export SFT_OUT=~/data/qwen_graph_sft/smoke20
 
 python -m retrieval_app.scripts.build_qwen_graph_sft_dataset \
   --canonical-corpus "$CANONICAL_CORPUS" \

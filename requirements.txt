@@ -1,15 +1,31 @@
-jupyterlab
+# All Python dependencies for local development (macOS / Colab).
+#   python -m pip install -r requirements.txt
+#
+# The SoC A100 cluster installs only requirements_vlm_graph.txt, because torch is
+# installed separately there (see slurm/bootstrap_qwen_a100_env.sbatch).
+
+# --- Core / CubiCasa5K parsing (floorplan_app, notebooks) ---
 torch
 torchvision
 numpy
+scipy
 matplotlib
 pillow
-scipy
 lmdb
 svgpathtools
 svgwrite
-gdown
 beautifulsoup4
 lxml
 shapely
 networkx
+gdown
+jupyterlab
+
+# --- Streamlit apps (retrieval_app, review_app) ---
+streamlit
+streamlit-drawable-canvas
+pandas
+open_clip_torch
+
+# --- Qwen VLM graph / QA training (shared with the cluster) ---
+-r requirements_vlm_graph.txt

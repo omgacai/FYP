@@ -13,6 +13,12 @@ class QaEvaluationTests(unittest.TestCase):
         self.assertEqual(parse('{"answer":2,"evidence":["Two bathrooms are visible."],"reasoning":"Two bathroom labels are visible."}', "integer"), ("2", None))
         self.assertIsNotNone(parse('answer: yes', "yes_no_unknown")[1])
 
+    def test_eight_way_direction_parser(self):
+        raw = ('{"answer":"top_left","evidence":["The room is above and left of the reference room."],'
+               '"reasoning":"Its plan position is top-left."}')
+        self.assertEqual(parse(raw, "direction"), ("top_left", None))
+        self.assertIsNotNone(parse(raw.replace("top_left", "above"), "direction")[1])
+
     def test_evidence_reasoning_parser_and_graph_validation(self):
         raw = ('{"answer":"yes","evidence":{"node_ids":["a","b"],'
                '"edge_ids":["a--b:direct_access"]},"reasoning":"The edge joins the rooms."}')

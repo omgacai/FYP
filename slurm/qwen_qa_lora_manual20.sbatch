@@ -10,16 +10,16 @@
 #SBATCH --error=slurm/logs/qwen-qa-lora-eval-%A_%a.err
 
 set -euo pipefail
-PROJECT_DIR="${PROJECT_DIR:-$HOME/vlm}"
-REPO_DIR="${REPO_DIR:-$PROJECT_DIR/code/FYP}"
-VENV_DIR="${VENV_DIR:-$HOME/aigc-storage/fyp-envs/qwen-a100-cu121}"
-CACHE_ROOT="${CACHE_ROOT:-$HOME/aigc-storage/fyp-model-cache}"
+PROJECT_DIR="${PROJECT_DIR:-$HOME}"
+REPO_DIR="${REPO_DIR:-$PROJECT_DIR/FYP}"
+VENV_DIR="${VENV_DIR:-$HOME/envs/qwen-a100-cu121}"
+CACHE_ROOT="${CACHE_ROOT:-$HOME/model-cache}"
 : "${QA_QUESTIONS:?Set QA_QUESTIONS to the frozen Manual20 question CSV}"
 : "${QA_IMAGES_DIR:?Set QA_IMAGES_DIR to Manual20 images}"
 : "${QA_ADAPTER:?Set QA_ADAPTER to the trained adapter directory}"
 : "${QA_OUTPUT_DIR:?Set QA_OUTPUT_DIR to a new evaluation folder}"
 QA_CONDITION="${QA_CONDITION:-image_only}"
-QA_GRAPH_DIR="${QA_GRAPH_DIR:-$HOME/vlm/data/manual20/annotations}"
+QA_GRAPH_DIR="${QA_GRAPH_DIR:-$HOME/data/manual20/annotations}"
 QA_GRAPH_SOURCE="${QA_GRAPH_SOURCE:-gold_manual}"
 QA_NUM_SHARDS="${QA_NUM_SHARDS:-4}"
 QA_SHARD_INDEX="${QA_SHARD_INDEX:-${SLURM_ARRAY_TASK_ID:-0}}"

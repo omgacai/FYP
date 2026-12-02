@@ -4,13 +4,19 @@ __pycache__
 input/
 outputs/
 floorplan_parser_output/
-/cubi_annotations/
-cubicasa_benchmark/
+dataset/
 egtr_audit/
 experiments/
-codex_annotations/
 cluster_results/
 
 /egtr_runs/
 
 checkpoints/
+
+# Build output and caches
+review_react/dist/
+review_react/.vite-cache/
+node_modules/
+
+# Local reading material / scratch
+tmp/

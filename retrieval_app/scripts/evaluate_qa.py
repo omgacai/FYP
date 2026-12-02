@@ -57,7 +57,7 @@ def summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "mae_on_valid_integer_outputs": sum(abs(int(r["pred"]) - int(r["gold"])) for r in parsed) / len(parsed) if parsed else None}
     ynu = [r for r in rows if r["answer_format"] == "yes_no_unknown"]; direction = [r for r in rows if r["answer_format"] == "direction"]
     result["yes_no_unknown"] = class_f1(ynu, ["yes", "no", "unknown"])
-    result["direction"] = class_f1(direction, ["left", "right", "above", "below"])
+    result["direction"] = class_f1(direction, ["top", "bottom", "left", "right", "top_left", "top_right", "bottom_left", "bottom_right"])
     unknown = [r for r in rows if r["gold"] == "unknown"]; tp = sum(r["gold"] == "unknown" and r["pred"] == "unknown" for r in rows)
     unknown_metrics = prf(tp, sum(r["pred"] == "unknown" for r in rows) - tp, len(unknown) - tp)
     result["unknown"] = {**unknown_metrics, "gold_unknown_questions": len(unknown),

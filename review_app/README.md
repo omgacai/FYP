@@ -5,7 +5,7 @@ matching plan image. It supports box drag/resize, room-type edits, room addition
 edge edits, validation, and additive JSON export.
 
 ```bash
-python -m pip install -r requirements_reviewer.txt
+python -m pip install -r requirements.txt
 streamlit run review_app/app.py
 ```
 

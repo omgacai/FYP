@@ -12,9 +12,9 @@
 
 set -euo pipefail
 
-PROJECT_DIR="${PROJECT_DIR:-$HOME/vlm}"
-REPO_DIR="${REPO_DIR:-$PROJECT_DIR/code/FYP}"
-VENV_DIR="${VENV_DIR:-$HOME/aigc-storage/fyp-envs/qwen-a100-cu121}"
+PROJECT_DIR="${PROJECT_DIR:-$HOME}"
+REPO_DIR="${REPO_DIR:-$PROJECT_DIR/FYP}"
+VENV_DIR="${VENV_DIR:-$HOME/envs/qwen-a100-cu121}"
 CUBICASA_ROOT="${CUBICASA_ROOT:-$PROJECT_DIR/data/cubicasa5k}"
 CUBIGRAPH_REPO="${CUBIGRAPH_REPO:-$REPO_DIR/third_party/CubiGraph5K}"
 # This user-owned, gitignored file may contain portable IDs or the older
