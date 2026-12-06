@@ -17,7 +17,7 @@ set -euo pipefail
 
 PROJECT_DIR="${PROJECT_DIR:-$HOME}"
 REPO_DIR="${REPO_DIR:-$PROJECT_DIR/FYP}"
-CACHE_ROOT="${CACHE_ROOT:-$HOME/model-cache}"
+CACHE_ROOT="${CACHE_ROOT:-$HOME/models}"
 VENV_DIR="${VENV_DIR:-$HOME/envs/qwen-a100-cu121}"
 READY_FILE="$VENV_DIR/.ready"
 
@@ -28,6 +28,10 @@ export HF_HOME="$CACHE_ROOT/huggingface"
 if [[ -f "$READY_FILE" ]]; then
   echo "Ready environment already exists: $VENV_DIR"
   exit 0
+fi
+if [[ -n "${PIP_CONSTRAINTS:-}" && ! -f "$PIP_CONSTRAINTS" ]]; then
+  echo "PIP_CONSTRAINTS file not found: $PIP_CONSTRAINTS" >&2
+  exit 2
 fi
 if [[ -e "$VENV_DIR" ]]; then
   echo "Environment exists but is not marked ready: $VENV_DIR" >&2
@@ -52,7 +56,7 @@ cd "$REPO_DIR"
 CONSTRAINTS_FILE="$(mktemp)"
 printf 'torch==2.5.1\ntorchvision==0.20.1\n' > "$CONSTRAINTS_FILE"
 if [[ -n "${PIP_CONSTRAINTS:-}" ]]; then
-  grep -viE '^(torch|torchvision|nvidia-|triton)' "$PIP_CONSTRAINTS" | grep -v ' @ ' >> "$CONSTRAINTS_FILE"
+  { grep -viE '^(torch|torchvision|nvidia-|triton)' "$PIP_CONSTRAINTS" | grep -v ' @ ' || true; } >> "$CONSTRAINTS_FILE"
 fi
 python -m pip install --no-cache-dir -r requirements_vlm_graph.txt -c "$CONSTRAINTS_FILE"
 python - <<'PY'

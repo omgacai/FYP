@@ -218,13 +218,13 @@ and count against valid-JSON rate.
 ### Cluster install (Qwen3-VL 8B)
 
 First inspect storage. Everything lives under the home folder (`~/FYP`, `~/data`,
-`~/outputs`, `~/envs`, `~/model-cache`); the model and env need about 25 GB, so
+`~/outputs`, `~/envs`, `~/models`); the model and env need about 25 GB, so
 confirm the home quota has room.
 
 ```bash
 df -h ~; quota -s
-mkdir -p ~/model-cache/huggingface ~/outputs/vlm_graph
-export HF_HOME=~/model-cache/huggingface
+mkdir -p ~/models/huggingface ~/outputs/vlm_graph
+export HF_HOME=~/models/huggingface
 export TOKENIZERS_PARALLELISM=false
 
 cd ~/FYP
@@ -248,7 +248,7 @@ on the cluster; do **not** run the 8B model on `xlogin`.
 
 ```bash
 cd ~/FYP
-export HF_HOME=~/model-cache/huggingface
+export HF_HOME=~/models/huggingface
 
 # Run this inside an allocated GPU shell, with the same model and settings for every plan.
 python -m retrieval_app.scripts.run_qwen_graph \

@@ -19,7 +19,7 @@ set -euo pipefail
 PROJECT_DIR="${PROJECT_DIR:-$HOME}"
 REPO_DIR="${REPO_DIR:-$PROJECT_DIR/FYP}"
 VENV_DIR="${VENV_DIR:-$HOME/envs/qwen-a100-cu121}"
-CACHE_ROOT="${CACHE_ROOT:-$HOME/model-cache}"
+CACHE_ROOT="${CACHE_ROOT:-$HOME/models}"
 : "${VLM_MANIFEST:?Set VLM_MANIFEST to prepared manual Qwen JSONL}"
 : "${VLM_MANUAL_ROOT:?Set VLM_MANUAL_ROOT to packaged manual-20 directory}"
 : "${VLM_OUTPUT_DIR:?Set VLM_OUTPUT_DIR to a new output directory}"

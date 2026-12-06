@@ -22,7 +22,7 @@ set -euo pipefail
 
 PROJECT_DIR="${PROJECT_DIR:-$HOME}"
 REPO_DIR="${REPO_DIR:-$PROJECT_DIR/FYP}"
-CACHE_ROOT="${CACHE_ROOT:-$HOME/model-cache}"
+CACHE_ROOT="${CACHE_ROOT:-$HOME/models}"
 VENV_DIR="${VENV_DIR:-$HOME/envs/qwen-a100-cu121}"
 VLM_SUPPORT="${VLM_SUPPORT:?Set VLM_SUPPORT to one or two spatial support examples}"
 VLM_LIMIT="${VLM_LIMIT:-20}"
