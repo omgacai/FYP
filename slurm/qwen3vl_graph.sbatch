@@ -10,6 +10,8 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=48G
 #SBATCH --gres=gpu:a100-80:1
+# xgpj0 is an ARM node; the x86 env and PyTorch wheels cannot run there.
+#SBATCH --exclude=xgpj0
 #SBATCH --output=slurm/logs/qwen3vl-graph-%j.out
 #SBATCH --error=slurm/logs/qwen3vl-graph-%j.err
 

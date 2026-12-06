@@ -3,6 +3,8 @@
 #SBATCH --job-name=manual20-qa-eval
 #SBATCH --partition=gpu
 #SBATCH --gres=gpu:h100-96:1
+# xgpj0 is an ARM node; the x86 env and PyTorch wheels cannot run there.
+#SBATCH --exclude=xgpj0
 #SBATCH --cpus-per-task=2
 #SBATCH --mem=8G
 #SBATCH --time=00:20:00

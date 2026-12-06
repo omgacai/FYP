@@ -8,6 +8,8 @@
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=24G
 #SBATCH --gres=gpu:a100-80:1
+# xgpj0 is an ARM node; the x86 env and PyTorch wheels cannot run there.
+#SBATCH --exclude=xgpj0
 #SBATCH --output=slurm/logs/bootstrap-qwen-a100-%j.out
 #SBATCH --error=slurm/logs/bootstrap-qwen-a100-%j.err
 
@@ -44,7 +46,15 @@ python -m pip install --no-cache-dir \
   torch==2.5.1 torchvision==0.20.1
 
 cd "$REPO_DIR"
-python -m pip install --no-cache-dir -r requirements_vlm_graph.txt
+# Unpinned requirements can pull a newer torch from PyPI and leave torchvision
+# 0.20.1 mismatched ("operator torchvision::nms does not exist"). Always hold
+# the CUDA pair fixed; PIP_CONSTRAINTS can add a freeze of a known-good env.
+CONSTRAINTS_FILE="$(mktemp)"
+printf 'torch==2.5.1\ntorchvision==0.20.1\n' > "$CONSTRAINTS_FILE"
+if [[ -n "${PIP_CONSTRAINTS:-}" ]]; then
+  grep -viE '^(torch|torchvision|nvidia-|triton)' "$PIP_CONSTRAINTS" | grep -v ' @ ' >> "$CONSTRAINTS_FILE"
+fi
+python -m pip install --no-cache-dir -r requirements_vlm_graph.txt -c "$CONSTRAINTS_FILE"
 python - <<'PY'
 import torch
 from transformers import AutoProcessor

@@ -13,6 +13,8 @@
 #SBATCH --mem=48G
 # The 8B smoke test fits on 40 GB; this avoids waiting for the busy 80 GB pool.
 #SBATCH --gres=gpu:a100-40:1
+# xgpj0 is an ARM node; the x86 env and PyTorch wheels cannot run there.
+#SBATCH --exclude=xgpj0
 #SBATCH --output=slurm/logs/qwen3vl-prompt-ablation-%j.out
 #SBATCH --error=slurm/logs/qwen3vl-prompt-ablation-%j.err
 
