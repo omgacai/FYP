@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Build plan-disjoint QA SFT pairs from the CubiGraph silver corpus.
-#SBATCH --job-name=qwen-qa-data
+#SBATCH --job-name=data-qa-sft
 #SBATCH --partition=gpu
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=32G
 #SBATCH --time=02:00:00
-#SBATCH --output=slurm/logs/qwen-qa-data-%j.out
-#SBATCH --error=slurm/logs/qwen-qa-data-%j.err
+#SBATCH --output=slurm/logs/%x-%j.out
+#SBATCH --error=slurm/logs/%x-%j.err
 
 set -euo pipefail
 PROJECT_DIR="${PROJECT_DIR:-$HOME}"

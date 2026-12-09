@@ -2,13 +2,13 @@
 # Resumable CubiCasa source-SVG/CubiGraph silver-label build for Qwen SFT.
 # Run on a verified x86 GPU node because the existing shared Python environment
 # is x86-only. This script does not use the GPU for preprocessing.
-#SBATCH --job-name=qwen-graph-data
+#SBATCH --job-name=data-graph-sft
 #SBATCH --partition=gpu
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=32G
 #SBATCH --time=03:00:00
-#SBATCH --output=slurm/logs/qwen-graph-data-%j.out
-#SBATCH --error=slurm/logs/qwen-graph-data-%j.err
+#SBATCH --output=slurm/logs/%x-%j.out
+#SBATCH --error=slurm/logs/%x-%j.err
 
 set -euo pipefail
 

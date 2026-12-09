@@ -125,11 +125,11 @@ apptainer exec --nv \
 ```
 
 Use `set -euo pipefail`, include `%j` in log filenames, and validate before
-submission:
+submission (the project's launchers are listed in `slurm/README.md`):
 
 ```bash
-bash -n slurm/train_gpu.sbatch
-sbatch slurm/train_gpu.sbatch
+bash -n slurm/<launcher>.sbatch
+sbatch --test-only slurm/<launcher>.sbatch
 ```
 
 ## GPU and batch size

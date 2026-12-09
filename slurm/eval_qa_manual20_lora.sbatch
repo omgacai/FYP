@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sharded Manual20 QA input-condition evaluation for a trained Qwen LoRA adapter.
-#SBATCH --job-name=qwen-qa-lora-eval
+#SBATCH --job-name=eval-qa-manual20-lora
 #SBATCH --partition=gpu
 #SBATCH --gres=gpu:h100-96:1
 # xgpj0 is an ARM node; the x86 env and PyTorch wheels cannot run there.
@@ -8,8 +8,8 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=48G
 #SBATCH --time=03:00:00
-#SBATCH --output=slurm/logs/qwen-qa-lora-eval-%A_%a.out
-#SBATCH --error=slurm/logs/qwen-qa-lora-eval-%A_%a.err
+#SBATCH --output=slurm/logs/%x-%A_%a.out
+#SBATCH --error=slurm/logs/%x-%A_%a.err
 
 set -euo pipefail
 PROJECT_DIR="${PROJECT_DIR:-$HOME}"

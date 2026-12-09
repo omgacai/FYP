@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the Qwen A100 Python environment once, on an allocated GPU node.
 # It deliberately does not use ~/.venv or the login node's limited quota.
-#SBATCH --job-name=bootstrap-qwen-a100
+#SBATCH --job-name=setup-qwen-env
 #SBATCH --partition=gpu
 # Let Slurm choose an eligible GPU node; a fixed host can leave the partition.
 #SBATCH --time=01:30:00
@@ -10,8 +10,8 @@
 #SBATCH --gres=gpu:a100-80:1
 # xgpj0 is an ARM node; the x86 env and PyTorch wheels cannot run there.
 #SBATCH --exclude=xgpj0
-#SBATCH --output=slurm/logs/bootstrap-qwen-a100-%j.out
-#SBATCH --error=slurm/logs/bootstrap-qwen-a100-%j.err
+#SBATCH --output=slurm/logs/%x-%j.out
+#SBATCH --error=slurm/logs/%x-%j.err
 
 set -euo pipefail
 

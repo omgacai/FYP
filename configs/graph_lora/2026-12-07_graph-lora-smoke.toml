@@ -1,0 +1,41 @@
+# Smoke test: 20 optimizer steps on the 100-plan subset. Checks that the
+# image -> graph SFT path, env and GPU work before spending hours on a full run.
+
+[experiment]
+name = "graph-lora-smoke"
+date = 2026-12-07
+description = "20-step LoRA smoke run on smoke100 to validate the raster -> graph training path."
+hypothesis = "Training runs end to end; eval_token_accuracy rises above the first eval."
+task_name = "graph_extraction"
+
+[data]
+dataset_dir = "~/data/qwen_graph_sft/smoke100"
+corpus_root = "~/data/cubicasa5k"
+
+[model]
+name = "Qwen/Qwen3-VL-8B-Instruct"
+max_pixels = 501760
+init_adapter = ""          # empty = fresh LoRA
+
+[lora]
+r = 16
+alpha = 32
+dropout = 0.05
+
+[training]
+epochs = 1
+max_steps = 20             # -1 = train for `epochs`
+learning_rate = 2e-4
+per_device_train_batch_size = 1
+gradient_accumulation_steps = 8
+gradient_checkpointing = false
+seed = 20261017
+
+[eval]
+eval_strategy = "steps"    # "steps" or "epoch"
+save_strategy = "steps"
+eval_steps = 5
+save_steps = 5
+
+[output]
+root = "~/outputs/qwen_graph_lora"   # run goes to <root>/<this file's name>

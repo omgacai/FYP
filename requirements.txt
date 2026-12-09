@@ -2,7 +2,7 @@
 #   python -m pip install -r requirements.txt
 #
 # The SoC A100 cluster installs only requirements_vlm_graph.txt, because torch is
-# installed separately there (see slurm/bootstrap_qwen_a100_env.sbatch).
+# installed separately there (see slurm/setup_qwen_env.sbatch).
 
 # --- Core / CubiCasa5K parsing (floorplan_app, notebooks) ---
 torch

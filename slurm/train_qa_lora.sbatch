@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Qwen QA LoRA launch. Input modality is read from the SFT dataset manifest.
-#SBATCH --job-name=qwen-qa-lora
+#SBATCH --job-name=train-qa-lora
 #SBATCH --partition=gpu
 #SBATCH --gres=gpu:h100-96:1
 # xgpj0 is an ARM node; the x86 env and PyTorch wheels cannot run there.
@@ -8,8 +8,8 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=64G
 #SBATCH --time=06:00:00
-#SBATCH --output=slurm/logs/qwen-qa-lora-%j.out
-#SBATCH --error=slurm/logs/qwen-qa-lora-%j.err
+#SBATCH --output=slurm/logs/%x-%j.out
+#SBATCH --error=slurm/logs/%x-%j.err
 
 set -euo pipefail
 PROJECT_DIR="${PROJECT_DIR:-$HOME}"

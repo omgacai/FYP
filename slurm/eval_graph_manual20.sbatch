@@ -2,7 +2,7 @@
 # Direct image-only Qwen3-VL spatial graph prediction for the held-out manual
 # benchmark. Submit as a Slurm array; each task writes a disjoint JSONL shard.
 # The runner stores the complete prompt, raw response, and validated graph.
-#SBATCH --job-name=qwen3vl-manual
+#SBATCH --job-name=eval-graph-manual20
 #SBATCH --partition=gpu
 #SBATCH --nodes=1
 #SBATCH --gres=gpu:a100-80:1
@@ -11,8 +11,8 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=48G
 #SBATCH --time=03:00:00
-#SBATCH --output=slurm/logs/qwen3vl-manual-%A_%a.out
-#SBATCH --error=slurm/logs/qwen3vl-manual-%A_%a.err
+#SBATCH --output=slurm/logs/%x-%A_%a.out
+#SBATCH --error=slurm/logs/%x-%A_%a.err
 
 set -euo pipefail
 

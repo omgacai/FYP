@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Evaluate a saved Qwen graph LoRA adapter on filtered CubiCasa validation.
-#SBATCH --job-name=qwen-graph-eval
+#SBATCH --job-name=eval-graph-val
 #SBATCH --partition=gpu
 #SBATCH --gres=gpu:a100-80:1
 # xgpj0 is an ARM node; the x86 env and PyTorch wheels cannot run there.
@@ -8,8 +8,8 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=48G
 #SBATCH --time=01:00:00
-#SBATCH --output=slurm/logs/qwen-graph-eval-%j.out
-#SBATCH --error=slurm/logs/qwen-graph-eval-%j.err
+#SBATCH --output=slurm/logs/%x-%j.out
+#SBATCH --error=slurm/logs/%x-%j.err
 
 set -euo pipefail
 

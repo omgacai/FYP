@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Teacher-forced category breakdown on the held-out QA SFT validation split.
 # It never reads Manual20.
-#SBATCH --job-name=qwen-qa-valcat
+#SBATCH --job-name=eval-qa-val-by-category
 #SBATCH --partition=gpu
 #SBATCH --gres=gpu:h100-96:1
 # xgpj0 is an ARM node; the x86 env and PyTorch wheels cannot run there.
@@ -9,8 +9,8 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=64G
 #SBATCH --time=02:00:00
-#SBATCH --output=slurm/logs/qwen-qa-valcat-%j.out
-#SBATCH --error=slurm/logs/qwen-qa-valcat-%j.err
+#SBATCH --output=slurm/logs/%x-%j.out
+#SBATCH --error=slurm/logs/%x-%j.err
 
 set -euo pipefail
 PROJECT_DIR="${PROJECT_DIR:-$HOME}"

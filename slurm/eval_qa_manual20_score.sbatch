@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Score a completed, sharded Manual20 QA run. Submit only after every QA array succeeds.
-#SBATCH --job-name=manual20-qa-eval
+#SBATCH --job-name=eval-qa-manual20-score
 #SBATCH --partition=gpu
 #SBATCH --gres=gpu:h100-96:1
 # xgpj0 is an ARM node; the x86 env and PyTorch wheels cannot run there.
@@ -8,8 +8,8 @@
 #SBATCH --cpus-per-task=2
 #SBATCH --mem=8G
 #SBATCH --time=00:20:00
-#SBATCH --output=slurm/logs/manual20-qa-eval-%j.out
-#SBATCH --error=slurm/logs/manual20-qa-eval-%j.err
+#SBATCH --output=slurm/logs/%x-%j.out
+#SBATCH --error=slurm/logs/%x-%j.err
 
 set -euo pipefail
 

@@ -27,7 +27,7 @@ export QA_SFT_OUT=~/data/qwen_qa_sft/cubigraph_v2_door_only_3q_image_graph_v1
 export QA_INPUT_CONDITION=image_graph
 export QA_TOPOLOGY_POLICY=door_only
 
-sbatch --partition=gpu --gres=gpu:h100-96:1 slurm/build_qwen_qa_sft_full.sbatch
+sbatch --partition=gpu --gres=gpu:h100-96:1 slurm/data_qa_sft.sbatch
 ```
 
 After it succeeds, inspect `dataset_manifest.json`; it must report
@@ -43,7 +43,7 @@ export QA_INPUT_CONDITION=image_graph
 export QA_EPOCHS=3
 export QA_PER_DEVICE_TRAIN_BATCH_SIZE=4
 export QA_GRADIENT_ACCUMULATION_STEPS=4
-sbatch --partition=gpu --gres=gpu:h100-96:1 slurm/qwen_qa_lora.sbatch
+sbatch --partition=gpu --gres=gpu:h100-96:1 slurm/train_qa_lora.sbatch
 ```
 
 ## Stage 2: reviewed Codex topology data
@@ -78,7 +78,7 @@ export QA_SFT_OUT=~/data/qwen_qa_sft/codex_topology_100_complete_image_graph_v1
 export QA_INPUT_CONDITION=image_graph
 export QA_TOPOLOGY_POLICY=positive_access_silver
 export QA_EDGE_FIELD=reviewed_edges
-sbatch --partition=gpu --gres=gpu:h100-96:1 slurm/build_qwen_qa_sft_full.sbatch
+sbatch --partition=gpu --gres=gpu:h100-96:1 slurm/data_qa_sft.sbatch
 ```
 
 Do not use the Stage-1 CubiGraph corpus with `reviewed_complete`.

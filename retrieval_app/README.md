@@ -97,7 +97,7 @@ export QA_ANNOTATIONS_DIR=~/data/manual20/annotations
 export QA_IMAGES_DIR=~/data/manual20/images
 export QA_OUTPUT_DIR=~/outputs/manual20_qa/image_only
 export QA_CONDITION=image_only
-sbatch --array=0-3 slurm/qwen3vl_qa.sbatch
+sbatch --array=0-3 slurm/eval_qa_manual20_zeroshot.sbatch
 ```
 
 For the gold-graph upper bound, change only the input condition and output
@@ -108,7 +108,7 @@ export QA_OUTPUT_DIR=~/outputs/manual20_qa/image_gold
 export QA_CONDITION=image_graph
 export QA_GRAPH_DIR="$QA_ANNOTATIONS_DIR"
 export QA_GRAPH_SOURCE=gold_manual
-sbatch --array=0-3 slurm/qwen3vl_qa.sbatch
+sbatch --array=0-3 slurm/eval_qa_manual20_zeroshot.sbatch
 ```
 
 ### Condition-specific evidence-and-reasoning prompt
@@ -125,7 +125,7 @@ export QA_OUTPUT_DIR=~/outputs/manual20_qa_v2_evidence/image_gold
 export QA_CONDITION=image_graph
 export QA_GRAPH_DIR="$QA_ANNOTATIONS_DIR"
 export QA_GRAPH_SOURCE=gold_manual
-sbatch --array=0-3 slurm/qwen3vl_qa.sbatch
+sbatch --array=0-3 slurm/eval_qa_manual20_zeroshot.sbatch
 ```
 
 The runner records this prompt contract as `condition_specific_evidence_v1` and
@@ -232,7 +232,7 @@ mkdir -p slurm/logs
 
 # Never run `pip install torch` on xlogin. Build the CUDA PyTorch environment once
 # inside the proven A100-80 Slurm allocation.
-sbatch slurm/bootstrap_qwen_a100_env.sbatch
+sbatch slurm/setup_qwen_env.sbatch
 ```
 
 Wait for the bootstrap job to finish, then confirm this file exists:
@@ -263,25 +263,11 @@ The first run downloads `Qwen/Qwen3-VL-8B-Instruct` into `$HF_HOME`. The runner
 resumes automatically if the output JSONL already exists; add `--overwrite` only
 when deliberately replacing a condition.
 
-For the SoC A100-80 environment, an equivalent Slurm job is included at
-`slurm/qwen3vl_graph.sbatch`; it uses the ready environment created above.
-Validate the GPU request, then submit it:
-
-```bash
-cd ~/FYP
-mkdir -p slurm/logs
-bash -n slurm/qwen3vl_graph.sbatch
-sbatch --test-only slurm/qwen3vl_graph.sbatch
-sbatch --export=ALL,VLM_MODE=zero,VLM_LIMIT=20,VLM_RUN_NAME=qwen3vl8b_zero_20 \
-  slurm/qwen3vl_graph.sbatch
-```
-
-Monitor the submitted ID (replace `JOB_ID`):
-
-```bash
-squeue -j JOB_ID
-tail -f slurm/logs/qwen3vl-graph-JOB_ID.out
-```
+The Slurm launcher for this 20-plan CubiCasa run (`slurm/qwen3vl_graph.sbatch`)
+was retired; it is in git history before the launcher tidy-up. On the cluster,
+run the command above inside an `srun --exclude=xgpj0 --gres=gpu:a100-80:1`
+session, or use `slurm/eval_graph_manual20.sbatch` for the held-out Manual20
+benchmark (zero-shot, or with `VLM_ADAPTER_DIR` for a trained adapter).
 
 ### Few-shot condition
 
@@ -320,11 +306,8 @@ same `Qwen/Qwen3-VL-8B-Instruct` model and deterministic decoding, but requires 
 normalised 1000×1000 canvas, approximate room bounding boxes, and centroids. This
 makes a visual overlay possible; it is **not** a claim of precise SVG/vector output.
 
-```bash
-sbatch --nodelist=xgph1 --gres=gpu:a100-80:1 \
-  --export=ALL,VLM_MODE=zero,VLM_REPRESENTATION=spatial,VLM_LIMIT=5,VLM_RUN_NAME=qwen3vl8b_spatial_zero_5 \
-  slurm/qwen3vl_graph.sbatch
-```
+Run it with `run_qwen_graph --representation spatial` as in Experiment 1
+(the old `qwen3vl_graph.sbatch` launcher is retired).
 
 Use the same evaluator for room and relation agreement. Spatial-box accuracy needs
 manual visual review or an explicitly designed SVG-derived geometry metric; do not

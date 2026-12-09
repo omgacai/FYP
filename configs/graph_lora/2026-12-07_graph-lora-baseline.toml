@@ -1,0 +1,42 @@
+# Baseline image -> graph LoRA on the full CubiCasa silver-label set.
+# Every later graph experiment should change one thing relative to this file
+# and name it in `parent`.
+
+[experiment]
+name = "graph-lora-baseline"
+date = 2026-12-07
+description = "Full image -> graph LoRA, 3 epochs, default hyperparameters. Reference point for later graph runs."
+hypothesis = "Fine-tuning beats zero-shot Qwen3-VL on node/edge F1 on Manual20."
+task_name = "graph_extraction"
+
+[data]
+dataset_dir = "~/data/qwen_graph_sft/full_v1"
+corpus_root = "~/data/cubicasa5k"
+
+[model]
+name = "Qwen/Qwen3-VL-8B-Instruct"
+max_pixels = 501760
+init_adapter = ""
+
+[lora]
+r = 16
+alpha = 32
+dropout = 0.05
+
+[training]
+epochs = 3
+max_steps = -1
+learning_rate = 2e-4
+per_device_train_batch_size = 1
+gradient_accumulation_steps = 16   # effective batch 16
+gradient_checkpointing = true      # graph targets are long; avoids OOM on a100-80
+seed = 20261017
+
+[eval]
+eval_strategy = "epoch"
+save_strategy = "epoch"
+eval_steps = 1
+save_steps = 1
+
+[output]
+root = "~/outputs/qwen_graph_lora"

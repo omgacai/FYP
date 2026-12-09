@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Submit one array per input condition. Every task writes a disjoint QA shard.
-#SBATCH --job-name=qwen3vl-qa
+#SBATCH --job-name=eval-qa-manual20-zeroshot
 #SBATCH --partition=gpu
 #SBATCH --nodes=1
 #SBATCH --gres=gpu:a100-80:1
@@ -9,8 +9,8 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=48G
 #SBATCH --time=03:00:00
-#SBATCH --output=slurm/logs/qwen3vl-qa-%A_%a.out
-#SBATCH --error=slurm/logs/qwen3vl-qa-%A_%a.err
+#SBATCH --output=slurm/logs/%x-%A_%a.out
+#SBATCH --error=slurm/logs/%x-%A_%a.err
 
 set -euo pipefail
 PROJECT_DIR="${PROJECT_DIR:-$HOME}"

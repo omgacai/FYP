@@ -4,15 +4,29 @@
 The graph and QA dataset builders both emit image-plus-chat records. Source SVG
 and CubiGraph data may be labels only or explicit serialized prompt context,
 depending on the dataset's input-condition provenance.
+
+Preferred use is one TOML file per experiment (see configs/README.md):
+
+    python -m retrieval_app.scripts.train_qwen_graph_lora \
+        --config configs/graph_lora/2026-12-07_graph-lora-baseline.toml
+
+Command-line flags override values in the file. ``--dry-run`` prints the
+resolved settings and exits without importing torch, so it is safe on a login
+node.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import shutil
+import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from retrieval_app.scripts.training_config import ConfigError, load_experiment_config
 
 
 def read_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -151,11 +165,27 @@ class RasterSftCollator:
         return batch
 
 
+def git_commit() -> str | None:
+    try:
+        repo = Path(__file__).resolve().parents[2]
+        commit = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+        dirty = subprocess.run(["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True, check=True).stdout.strip()
+        return f"{commit}-dirty" if dirty else commit
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset-dir", type=Path, required=True, help="Directory with train.jsonl and val.jsonl")
-    parser.add_argument("--corpus-root", type=Path, required=True, help="Root resolving relative image_path values")
-    parser.add_argument("--output-dir", type=Path, required=True)
+    pre = argparse.ArgumentParser(add_help=False)
+    pre.add_argument("--config", type=Path)
+    config_path = pre.parse_known_args()[0].config
+
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--config", type=Path, help="Experiment TOML (configs/<family>/YYYY-MM-DD_name.toml); flags override it")
+    parser.add_argument("--dry-run", action="store_true", help="Print resolved settings and exit without loading torch")
+    parser.add_argument("--dataset-dir", type=Path, help="Directory with train.jsonl and val.jsonl")
+    parser.add_argument("--corpus-root", type=Path, help="Root resolving relative image_path values")
+    parser.add_argument("--output-dir", type=Path, help="Defaults to [output].root/<config file stem> with --config")
     parser.add_argument("--init-adapter", type=Path,
                         help="Optional existing LoRA adapter to continue training; output must be a fresh directory.")
     parser.add_argument("--model", default="Qwen/Qwen3-VL-8B-Instruct")
@@ -176,11 +206,41 @@ def main() -> None:
     parser.add_argument("--per-device-train-batch-size", type=int, default=1)
     parser.add_argument("--seed", type=int, default=20261017)
     parser.add_argument("--task-name", default="graph_extraction", help="Auditable label for this SFT run.")
+    experiment = None
+    if config_path:
+        try:
+            experiment = load_experiment_config(config_path)
+        except (ConfigError, OSError) as error:
+            parser.error(str(error))
+        parser.set_defaults(**experiment["defaults"])
     args = parser.parse_args()
+    if args.output_dir is None and experiment and experiment["output_root"]:
+        args.output_dir = experiment["output_root"] / experiment["run_name"]
+    missing = [flag for flag, value in (("--dataset-dir / [data].dataset_dir", args.dataset_dir),
+                                        ("--corpus-root / [data].corpus_root", args.corpus_root),
+                                        ("--output-dir / [output].root", args.output_dir)) if value is None]
+    if missing:
+        parser.error("missing required settings: " + ", ".join(missing))
     if args.max_steps == 0 or args.max_steps < -1:
         parser.error("--max-steps must be positive or -1")
     if args.epochs <= 0 or args.per_device_train_batch_size < 1 or args.gradient_accumulation_steps < 1 or args.eval_steps < 1 or args.save_steps < 1:
         parser.error("--epochs, --per-device-train-batch-size, --gradient-accumulation-steps, --eval-steps, and --save-steps must be positive")
+    experiment_record = None
+    if experiment:
+        experiment_record = {
+            **experiment["experiment"], "run_name": experiment["run_name"],
+            "config_path": str(config_path.resolve()), "git_commit": git_commit(), "argv": sys.argv[1:],
+        }
+    if args.dry_run:
+        resolved = {key: (str(value) if isinstance(value, Path) else value) for key, value in vars(args).items()}
+        checks = {
+            "train.jsonl exists": (args.dataset_dir.expanduser() / "train.jsonl").is_file(),
+            "val.jsonl exists": (args.dataset_dir.expanduser() / "val.jsonl").is_file(),
+            "corpus_root exists": args.corpus_root.expanduser().is_dir(),
+            "output_dir is fresh": not args.output_dir.expanduser().exists(),
+        }
+        print(json.dumps({"experiment": experiment_record, "resolved_args": resolved, "checks": checks}, indent=2))
+        return
 
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
     import torch
@@ -198,7 +258,10 @@ def main() -> None:
         if any(isinstance(item, dict) and item.get("type") == "image" for item in user_content):
             resolve_image(record, corpus_root)
     output_dir.mkdir(parents=True, exist_ok=False)
+    if config_path:
+        shutil.copyfile(config_path, output_dir / "config.toml")
     (output_dir / "run_config.json").write_text(json.dumps({
+        "experiment": experiment_record,
         "task_name": args.task_name, "model": args.model, "dataset_dir": str(dataset_dir), "corpus_root": str(corpus_root),
         "train_records": len(train_rows), "val_records": len(val_rows), "epochs": args.epochs,
         "max_steps": args.max_steps, "learning_rate": args.learning_rate, "lora_r": args.lora_r,
