@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Build deterministic Qwen-VL SFT data from SVG-derived CubiCasa silver graphs.
+"""Build deterministic Qwen-VL SFT data from canonical floorplan graph records.
 
-The input is the canonical JSONL exported by ``build_cubicasa_egtr_corpus``.
+The input is canonical JSONL from ``build_cubicasa_egtr_corpus`` (CubiGraph
+edges in ``silver_edges``) or ``build_codex_topology_canonical`` (Codex edges in
+``reviewed_edges``).
 Images are model inputs; SVG and rule-derived data are labels only.  Manual20
 or any other explicitly excluded source identity is never emitted.
 """
@@ -26,6 +28,22 @@ TYPE_MAP = {
     "Outdoor": "outdoor", "Other": "other",
 }
 EDGE_TYPES = {"adjacent_to", "connected_by_door", "open_connected"}
+EDGE_FIELDS = ("silver_edges", "reviewed_edges")
+KNOWN_LIMITATIONS = {
+    LABEL_TIER: "CubiGraph source-SVG rule labels; open-connected positives and absent-edge negatives may be incomplete.",
+    "codex_silver": "Codex image annotations, unreviewed; door/open edges are positives only and missing pairs may be unknown.",
+}
+
+
+def record_edges(record: dict[str, Any]) -> list[Any]:
+    """Return the edge list from whichever canonical edge field the record uses."""
+    present = [field for field in EDGE_FIELDS if field in record]
+    if len(present) > 1:
+        raise ValueError(f"record has more than one edge field: {present}")
+    edges = record.get(present[0], []) if present else []
+    if not isinstance(edges, list):
+        raise ValueError(f"{present[0]} must be a list")
+    return edges
 
 
 def read_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -104,14 +122,14 @@ def canonical_graph(record: dict[str, Any]) -> dict[str, Any]:
             "centroid": [round((bbox[0] + bbox[2]) / 2, 2), round((bbox[1] + bbox[3]) / 2, 2)],
         })
     edges: dict[tuple[str, str], str] = {}
-    for edge in record.get("silver_edges", []):
+    for edge in record_edges(record):
         if not isinstance(edge, dict):
-            raise ValueError("every silver edge must be an object")
+            raise ValueError("every edge must be an object")
         source, target, relation = edge.get("room_a"), edge.get("room_b"), edge.get("predicate")
         if source not in source_to_target or target not in source_to_target or source == target:
             raise ValueError(f"edge has invalid source-room endpoints: {edge!r}")
         if relation not in EDGE_TYPES:
-            raise ValueError(f"unsupported silver predicate {relation!r}")
+            raise ValueError(f"unsupported edge predicate {relation!r}")
         pair = tuple(sorted((source_to_target[source], source_to_target[target]), key=lambda item: int(item[1:])))
         prior = edges.get(pair)
         if prior is not None and prior != relation:
@@ -165,6 +183,7 @@ def make_record(record: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(identity, str) or not identity:
         raise ValueError(f"{plan_id}: missing source_identity")
     target = canonical_graph(record)
+    label_tier = record.get("label_tier", LABEL_TIER)
     target_text = json.dumps(target, separators=(",", ":"), ensure_ascii=False)
     return {
         "schema_version": SCHEMA_VERSION,
@@ -182,12 +201,12 @@ def make_record(record: dict[str, Any]) -> dict[str, Any]:
         ],
         "target_graph": target,
         "provenance": {
-            "label_tier": LABEL_TIER,
+            "label_tier": label_tier,
             "source_identity": identity,
             "source_svg": record.get("svg_path"),
             "source_graph": record.get("provenance", {}).get("graph_path"),
             "source_record_provenance": record.get("provenance", {}),
-            "known_limitations": "CubiGraph source-SVG rule labels; open-connected positives and absent-edge negatives may be incomplete.",
+            "known_limitations": KNOWN_LIMITATIONS.get(label_tier, "See source record provenance."),
         },
     }
 

@@ -30,6 +30,22 @@ class BuildQwenGraphSftDatasetTest(unittest.TestCase):
         self.assertEqual(graph["rooms"][0]["bbox"], [500.0, 100.0, 900.0, 800.0])
         self.assertEqual(graph["edges"], [{"source": "R1", "target": "R2", "type": "connected_by_door", "confidence": 1.0}])
 
+    def test_codex_reviewed_edges_are_read(self):
+        record = source_record()
+        record["reviewed_edges"] = record.pop("silver_edges") + [
+            {"room_a": "entry", "room_b": "bed", "predicate": "adjacent_to", "confidence": 0.9}]
+        with self.assertRaisesRegex(ValueError, "conflicting"):
+            canonical_graph(record)
+        record["reviewed_edges"] = [{"room_a": "bed", "room_b": "entry", "predicate": "adjacent_to", "confidence": 0.9}]
+        self.assertEqual(canonical_graph(record)["edges"],
+                         [{"source": "R1", "target": "R2", "type": "adjacent_to", "confidence": 1.0}])
+
+    def test_two_edge_fields_are_rejected(self):
+        record = source_record()
+        record["reviewed_edges"] = []
+        with self.assertRaisesRegex(ValueError, "more than one edge field"):
+            canonical_graph(record)
+
     def test_builder_excludes_manual_identity_and_writes_split_files(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

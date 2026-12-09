@@ -18,7 +18,9 @@ TYPE_MAP = {
     "bedroom": "Bedroom", "bathroom": "Bath", "kitchen": "Kitchen",
     "living_room": "LivingRoom", "dining_room": "Dining", "corridor": "Corridor",
     "storage": "Storage", "entrance": "Entry", "garage": "Garage",
-    "outdoor": "Outdoor", "other": "Other", "balcony": "Balcony",
+    "outdoor": "Outdoor", "other": "Other",
+    # CubiGraph and Manual20 have no balcony class; they label balconies Outdoor.
+    "balcony": "Outdoor",
 }
 EDGE_TYPES = {"adjacent_to", "connected_by_door", "open_connected"}
 SPLIT_MAP = {"train": "train", "validation": "val"}
@@ -32,7 +34,7 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def canonical_record(source: dict[str, Any], graph: dict[str, Any], *, image_dir_name: str) -> dict[str, Any]:
+def canonical_record(source: dict[str, Any], graph: dict[str, Any], *, image_dir_name: str, graphs_dir_name: str = "graphs") -> dict[str, Any]:
     plan_id = source["plan_id"]
     canvas = graph.get("canvas", {})
     width, height = canvas.get("width"), canvas.get("height")
@@ -89,7 +91,7 @@ def canonical_record(source: dict[str, Any], graph: dict[str, Any], *, image_dir
             "selection_manifest_plan_id": plan_id,
             "source_partition": source["source_partition"],
             "source_dir": source["source_dir"],
-            "graph_file": f"graphs/{plan_id}.graph.json",
+            "graph_file": f"{graphs_dir_name}/{plan_id}.graph.json",
         },
     }
 
@@ -128,7 +130,8 @@ def main() -> None:
         if assigned == "internal_holdout":
             holdout.append({**source, "graph_file": str(graph_path), "image_file": str(image)})
         elif assigned in SPLIT_MAP:
-            canonical.append(canonical_record(source, read_json(graph_path), image_dir_name=args.image_dir_name))
+            canonical.append(canonical_record(source, read_json(graph_path), image_dir_name=args.image_dir_name,
+                                              graphs_dir_name=args.graphs_dir.name))
         else:
             raise ValueError(f"{plan_id}: unexpected assigned split {assigned!r}")
     write_jsonl(output / "canonical.jsonl", canonical)

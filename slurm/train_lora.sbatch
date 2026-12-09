@@ -43,6 +43,9 @@ cat "$CONFIG"
 echo "== resolved"
 python -m retrieval_app.scripts.train_qwen_graph_lora --config "$CONFIG" --dry-run "$@"
 
+echo "== node $(hostname) partition ${SLURM_JOB_PARTITION:-?} gpus ${SLURM_JOB_GPUS:-none} CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-unset}"
+nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv || echo "nvidia-smi failed: no GPU allocated to this job?" >&2
+
 python - <<'PY'
 import torch, transformers, peft
 assert torch.cuda.is_available(), "CUDA is not visible"
