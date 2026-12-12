@@ -20,8 +20,8 @@ CUBIGRAPH_REPO="${CUBIGRAPH_REPO:-$REPO_DIR/third_party/CubiGraph5K}"
 # This user-owned, gitignored file may contain portable IDs or the older
 # absolute local CubiCasa paths; the builders normalise either form.
 EXCLUSIONS="${EXCLUSIONS:-$PROJECT_DIR/data/cubicasa5k/manual20_exclusion_manifest.json}"
-DERIVED_ROOT="${DERIVED_ROOT:-$PROJECT_DIR/data/cubicasa5k/derived_full_v1}"
-SFT_OUT="${SFT_OUT:-$PROJECT_DIR/data/qwen_graph_sft/full_v1}"
+DERIVED_ROOT="${DERIVED_ROOT:-$PROJECT_DIR/data/cubicasa5k/derived_full_v2_gapaware}"
+SFT_OUT="${SFT_OUT:-$PROJECT_DIR/data/qwen_graph_sft/full_v2_gapaware}"
 SFT_MIN_ROOMS="${SFT_MIN_ROOMS:-1}"
 SFT_MAX_OTHER_OUTDOOR_FRACTION="${SFT_MAX_OTHER_OUTDOOR_FRACTION:-1.0}"
 
@@ -71,5 +71,73 @@ if [[ ! -f "$SFT_OUT/dataset_manifest.json" ]]; then
     --output-dir "$SFT_OUT" --min-rooms "$SFT_MIN_ROOMS" \
     --max-other-outdoor-fraction "$SFT_MAX_OTHER_OUTDOOR_FRACTION"
 fi
+
+# Provenance: what code, inputs and settings produced this dataset. Written to
+# both output folders so either can be traced back on its own.
+PROVENANCE="$DERIVED_ROOT/PROVENANCE.json"
+REPO_DIR="$REPO_DIR" CUBIGRAPH_REPO="$CUBIGRAPH_REPO" CUBICASA_ROOT="$CUBICASA_ROOT" \
+EXCLUSIONS="$EXCLUSIONS" DERIVED_ROOT="$DERIVED_ROOT" SFT_OUT="$SFT_OUT" \
+SFT_MIN_ROOMS="$SFT_MIN_ROOMS" SFT_MAX_OTHER_OUTDOOR_FRACTION="$SFT_MAX_OTHER_OUTDOOR_FRACTION" \
+python - "$PROVENANCE" <<'PY'
+import datetime, hashlib, json, os, socket, subprocess, sys
+from pathlib import Path
+
+def git(repo, *args):
+    try:
+        return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=True).stdout.strip()
+    except Exception:
+        return None
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+def lines(path):
+    with open(path, "rb") as f:
+        return sum(1 for _ in f)
+
+env = os.environ
+derived, sft, root = Path(env["DERIVED_ROOT"]), Path(env["SFT_OUT"]), Path(env["CUBICASA_ROOT"])
+from floorplan_app.pipeline.graph_extractor import RELATION_POLICY
+
+source = {}
+for subset in ("colorful", "high_quality", "high_quality_architectural"):
+    dirs = [p.parent for p in root.rglob(f"{subset}/*/model.svg")]
+    source[subset] = {"svg": len(dirs), "svg_with_F1_scaled": sum((d / "F1_scaled.png").is_file() for d in dirs)}
+
+files = {
+    "source_manifest": derived / "source_manifest.jsonl",
+    "cubigraph_manifest": derived / "cubigraph_manifest.jsonl",
+    "canonical": derived / "canonical.jsonl",
+    "canonical_errors": derived / "canonical_errors.jsonl",
+    "exclusions": Path(env["EXCLUSIONS"]),
+    "sft_train": sft / "train.jsonl",
+    "sft_val": sft / "val.jsonl",
+    "sft_manifest": sft / "dataset_manifest.json",
+}
+record = {
+    "created_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+    "host": socket.gethostname(),
+    "slurm_job_id": env.get("SLURM_JOB_ID"),
+    "repo": {"commit": git(env["REPO_DIR"], "rev-parse", "HEAD"),
+             "dirty": bool(git(env["REPO_DIR"], "status", "--porcelain", "--untracked-files=no"))},
+    "cubigraph_repo": {"path": env["CUBIGRAPH_REPO"], "commit": git(env["CUBIGRAPH_REPO"], "rev-parse", "HEAD")},
+    "relation_policy": RELATION_POLICY,
+    "cubicasa_root": str(root),
+    "source_counts": source,
+    "split": "hash of plan_id, 85% train / 15% val (CubiCasa train/val/test.txt not used); Manual20 excluded = test",
+    "sft_filters": {"min_rooms": int(env["SFT_MIN_ROOMS"]),
+                    "max_other_outdoor_fraction": float(env["SFT_MAX_OTHER_OUTDOOR_FRACTION"])},
+    "files": {k: {"path": str(p), "lines": lines(p) if p.suffix == ".jsonl" else None, "sha256": sha256(p)}
+              for k, p in files.items() if p.is_file()},
+}
+text = json.dumps(record, indent=2) + "\n"
+for target in (Path(sys.argv[1]), sft / "PROVENANCE.json"):
+    target.write_text(text)
+print(text)
+PY
 
 cat "$SFT_OUT/dataset_manifest.json"

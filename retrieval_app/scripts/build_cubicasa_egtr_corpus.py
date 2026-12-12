@@ -25,6 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from floorplan_app.pipeline.graph_extractor import source_room_levels
 from retrieval_app.data.manifest import load_adjacency
 
 
@@ -122,8 +123,11 @@ def source_rooms(svg_path: Path, image_size: tuple[int, int], cubigraph_repo: Pa
         raise ValueError("SVG coordinate canvas must be positive")
     scale_x, scale_y = image_size[0] / svg_width, image_size[1] / svg_height
     plan = Plan(svg)
+    levels = source_room_levels(svg)
+    if len(levels) != len(plan.rooms):
+        raise ValueError(f"Floor levels do not align with CubiGraph rooms in {svg_path}")
     rooms: list[dict[str, Any]] = []
-    for room in plan.rooms:
+    for room, level in zip(plan.rooms, levels):
         if room.type not in CATEGORIES:
             raise ValueError(f"Unsupported CubiGraph room type {room.type!r} in {svg_path}")
         xs = [(point[0] - origin_x) * scale_x for point in room.points]
@@ -137,6 +141,7 @@ def source_rooms(svg_path: Path, image_size: tuple[int, int], cubigraph_repo: Pa
             "category_id": CATEGORIES.index(room.type) + 1,
             "category_name": room.type,
             "bbox_xyxy": [round(x0, 3), round(y0, 3), round(x1, 3), round(y1, 3)],
+            "level": level,
         })
     return rooms, parser_backend
 
@@ -219,6 +224,7 @@ def main() -> None:
                 "image_path": str(row["image_path"]),
                 "svg_path": str(row["svg_path"]),
                 "image_size": list(image_size),
+                "level_count": max(room["level"] for room in rooms),
                 "rooms": rooms,
                 "silver_edges": edges,
                 "review": {"status": "pending", "corrections": []},
@@ -247,7 +253,7 @@ def main() -> None:
         args.errors.parent.mkdir(parents=True, exist_ok=True)
         args.errors.write_text("".join(json.dumps(row) + "\n" for row in errors), encoding="utf-8")
     metadata = {
-        "schema_version": "cubicasa-egtr-canonical/2",
+        "schema_version": "cubicasa-egtr-canonical/3",
         "source_manifest": str(args.manifest.expanduser().resolve()),
         "source_manifest_sha256": hashlib.sha256(args.manifest.expanduser().read_bytes()).hexdigest(),
         "split_seed": args.seed,
@@ -255,8 +261,8 @@ def main() -> None:
         "excluded_identities": sorted(exclusions),
         "excluded_records": excluded_rows,
         "label_provenance": {
-            "rooms": "CubiCasa model.svg source-derived boxes/classes",
-            "edges": "CubiGraph source-SVG rule-derived silver edges; open passages may be incomplete",
+            "rooms": "CubiCasa model.svg source-derived boxes/classes; level is the 1-based SVG Floor group",
+            "edges": "Source-SVG rule-derived silver edges; see each manifest record's metadata.graph_extractor policy",
         },
     }
     args.output.with_name(args.output.stem + ".metadata.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
