@@ -79,6 +79,33 @@ class BuildQwenGraphSftDatasetTest(unittest.TestCase):
         self.assertIsNotNone(quality_exclusion_reason(weak, min_rooms=2, max_other_outdoor_fraction=0.5))
         self.assertIsNone(quality_exclusion_reason(weak, min_rooms=2, max_other_outdoor_fraction=0.7))
 
+    def test_other_only_threshold_ignores_outdoor(self):
+        record = source_record()
+        record["rooms"] = [
+            {"room_id": "other", "category_name": "Other", "bbox_xyxy": [0, 0, 50, 50]},
+            {"room_id": "outdoor", "category_name": "Outdoor", "bbox_xyxy": [50, 0, 100, 50]},
+            {"room_id": "bed", "category_name": "Bedroom", "bbox_xyxy": [0, 50, 100, 100]},
+        ]
+        self.assertIsNone(quality_exclusion_reason(record, min_rooms=1, max_other_outdoor_fraction=1.0, max_other_fraction=0.5))
+        record["rooms"][1]["category_name"] = "Other"
+        reason = quality_exclusion_reason(record, min_rooms=1, max_other_outdoor_fraction=1.0, max_other_fraction=0.5)
+        self.assertTrue(reason.startswith("other_fraction_0.667"))
+
+    def test_sliver_box_is_flagged(self):
+        record = source_record()
+        record["rooms"][0]["bbox_xyxy"] = [100, 10, 100.4, 80]  # 2 units wide on the 0-1000 canvas
+        self.assertIsNone(quality_exclusion_reason(record, min_rooms=1, max_other_outdoor_fraction=1.0))
+        reason = quality_exclusion_reason(record, min_rooms=1, max_other_outdoor_fraction=1.0, min_box_side=5)
+        self.assertTrue(reason.startswith("sliver_box_bed"))
+
+    def test_duplicate_boxes_flagged_only_on_same_storey(self):
+        record = source_record()
+        record["rooms"][1]["bbox_xyxy"] = [100, 10, 180, 79]
+        reason = quality_exclusion_reason(record, min_rooms=1, max_other_outdoor_fraction=1.0, max_box_iou=0.95)
+        self.assertTrue(reason.startswith("overlapping_boxes_bed_entry"))
+        record["rooms"][0]["level"], record["rooms"][1]["level"] = 1, 2
+        self.assertIsNone(quality_exclusion_reason(record, min_rooms=1, max_other_outdoor_fraction=1.0, max_box_iou=0.95))
+
     def test_token_accuracy_ignores_prompt_labels(self):
         metrics = token_accuracy(([[2, 7, 0]], [[-100, 2, 7]]))
         self.assertEqual(metrics, {"token_accuracy": 1.0})

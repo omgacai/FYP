@@ -143,7 +143,55 @@ def canonical_graph(record: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def quality_exclusion_reason(record: dict[str, Any], *, min_rooms: int, max_other_outdoor_fraction: float) -> str | None:
+def _box_iou(a: list[float], b: list[float]) -> float:
+    width = min(a[2], b[2]) - max(a[0], b[0])
+    height = min(a[3], b[3]) - max(a[1], b[1])
+    if width <= 0 or height <= 0:
+        return 0.0
+    intersection = width * height
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - intersection
+    return intersection / union if union > 0 else 1.0
+
+
+def malformed_box_reason(rooms: list[dict[str, Any]], image_size: Any, *, min_box_side: float, max_box_iou: float) -> str | None:
+    """Flag sliver boxes (a side under ``min_box_side`` on the 0-1000 canvas) and
+    same-storey rooms whose boxes overlap with IoU above ``max_box_iou``."""
+    if min_box_side <= 0 and max_box_iou >= 1:
+        return None
+    if not isinstance(image_size, list) or len(image_size) != 2 or not all(isinstance(v, (int, float)) and v > 0 for v in image_size):
+        return "invalid_image_size"
+    width, height = image_size
+    boxes = []
+    for room in rooms:
+        box = room.get("bbox_xyxy")
+        if not isinstance(box, list) or len(box) != 4 or not all(isinstance(v, (int, float)) for v in box):
+            return f"invalid_bbox_{room.get('room_id')}"
+        x0, y0, x1, y1 = box[0] * 1000 / width, box[1] * 1000 / height, box[2] * 1000 / width, box[3] * 1000 / height
+        side = min(x1 - x0, y1 - y0)
+        if side < min_box_side:
+            return f"sliver_box_{room.get('room_id')}_side_{side:.2f}_below_{min_box_side:g}"
+        boxes.append((room.get("level", 1), room.get("room_id"), [x0, y0, x1, y1]))
+    if max_box_iou < 1:
+        for index, (level_a, id_a, box_a) in enumerate(boxes):
+            for level_b, id_b, box_b in boxes[index + 1:]:
+                if level_a == level_b:
+                    iou = _box_iou(box_a, box_b)
+                    if iou > max_box_iou:
+                        return f"overlapping_boxes_{id_a}_{id_b}_iou_{iou:.3f}_exceeds_{max_box_iou:g}"
+    return None
+
+
+REASON_KINDS = ("fewer_than", "other_fraction", "other_or_outdoor_fraction", "sliver_box", "overlapping_boxes", "invalid")
+
+
+def reason_kind(reason: str) -> str:
+    return next((kind for kind in REASON_KINDS if reason.startswith(kind)), "other")
+
+
+def quality_exclusion_reason(
+    record: dict[str, Any], *, min_rooms: int, max_other_outdoor_fraction: float,
+    max_other_fraction: float = 1.0, min_box_side: float = 0.0, max_box_iou: float = 1.0,
+) -> str | None:
     """Return a reproducible reason to omit weak silver supervision."""
     rooms = record.get("rooms")
     if not isinstance(rooms, list):
@@ -153,11 +201,14 @@ def quality_exclusion_reason(record: dict[str, Any], *, min_rooms: int, max_othe
     categories = [room.get("category_name") for room in rooms if isinstance(room, dict)]
     if len(categories) != len(rooms):
         return "invalid_room_record"
-    weak = sum(category in {"Other", "Outdoor"} for category in categories)
-    fraction = weak / len(categories) if categories else 1.0
-    if fraction > max_other_outdoor_fraction:
-        return f"other_or_outdoor_fraction_{fraction:.3f}_exceeds_{max_other_outdoor_fraction:.3f}"
-    return None
+    total = len(categories) or 1
+    other = sum(category == "Other" for category in categories) / total
+    if not categories or other > max_other_fraction:
+        return f"other_fraction_{other:.3f}_exceeds_{max_other_fraction:.3f}"
+    weak = sum(category in {"Other", "Outdoor"} for category in categories) / total
+    if weak > max_other_outdoor_fraction:
+        return f"other_or_outdoor_fraction_{weak:.3f}_exceeds_{max_other_outdoor_fraction:.3f}"
+    return malformed_box_reason(rooms, record.get("image_size"), min_box_side=min_box_side, max_box_iou=max_box_iou)
 
 
 def system_prompt() -> str:
@@ -224,12 +275,22 @@ def main() -> None:
     parser.add_argument("--min-rooms", type=int, default=1, help="Exclude plans with fewer room instances (default keeps all valid records).")
     parser.add_argument("--max-other-outdoor-fraction", type=float, default=1.0,
                         help="Exclude when strictly more than this fraction of rooms are Other or Outdoor.")
+    parser.add_argument("--max-other-fraction", type=float, default=1.0,
+                        help="Exclude when strictly more than this fraction of rooms are Other (Outdoor not counted).")
+    parser.add_argument("--min-box-side", type=float, default=0.0,
+                        help="Exclude plans with any room box whose shorter side is below this, on the 0-1000 canvas (0 = off).")
+    parser.add_argument("--max-box-iou", type=float, default=1.0,
+                        help="Exclude plans where two same-storey room boxes overlap with IoU strictly above this (1 = off).")
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
     if args.min_rooms < 1:
         parser.error("--min-rooms must be at least 1")
     if not 0 <= args.max_other_outdoor_fraction <= 1:
         parser.error("--max-other-outdoor-fraction must be between 0 and 1")
+    if not 0 <= args.max_other_fraction <= 1 or not 0 <= args.max_box_iou <= 1:
+        parser.error("--max-other-fraction and --max-box-iou must be between 0 and 1")
+    if not 0 <= args.min_box_side < 1000:
+        parser.error("--min-box-side must be in [0, 1000)")
 
     source = args.canonical_corpus.expanduser().resolve()
     exclusions = load_exclusions(args.exclude_identities)
@@ -249,7 +310,8 @@ def main() -> None:
             excluded.append({"plan_id": row.get("plan_id"), "source_identity": identity, "reason": "explicit_training_exclusion"})
             continue
         quality_reason = quality_exclusion_reason(
-            row, min_rooms=args.min_rooms, max_other_outdoor_fraction=args.max_other_outdoor_fraction
+            row, min_rooms=args.min_rooms, max_other_outdoor_fraction=args.max_other_outdoor_fraction,
+            max_other_fraction=args.max_other_fraction, min_box_side=args.min_box_side, max_box_iou=args.max_box_iou,
         )
         if quality_reason:
             quality_excluded.append({"plan_id": row.get("plan_id"), "source_identity": identity, "reason": quality_reason})
@@ -281,7 +343,12 @@ def main() -> None:
         "edge_types": dict(sorted(Counter(edge["type"] for record in records for edge in record["target_graph"]["edges"]).items())),
         "manual20_policy": "All identities in --exclude-identities are excluded from training and validation.",
         "quality_filter": {"min_rooms": args.min_rooms, "max_other_outdoor_fraction": args.max_other_outdoor_fraction,
-                           "rule": "Drop when rooms < min_rooms or Other+Outdoor fraction is strictly greater than threshold."},
+                           "max_other_fraction": args.max_other_fraction, "min_box_side": args.min_box_side,
+                           "max_box_iou": args.max_box_iou,
+                           "rule": ("Drop when rooms < min_rooms; Other fraction > max_other_fraction; Other+Outdoor "
+                                    "fraction > max_other_outdoor_fraction; any room box's shorter side < min_box_side "
+                                    "on the 0-1000 canvas; or two same-storey boxes have IoU > max_box_iou."),
+                           "reasons": dict(sorted(Counter(reason_kind(item["reason"]) for item in quality_excluded).items()))},
     }
     (destination / "dataset_manifest.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(metadata, indent=2))

@@ -21,9 +21,14 @@ CUBIGRAPH_REPO="${CUBIGRAPH_REPO:-$REPO_DIR/third_party/CubiGraph5K}"
 # absolute local CubiCasa paths; the builders normalise either form.
 EXCLUSIONS="${EXCLUSIONS:-$PROJECT_DIR/data/cubicasa5k/manual20_exclusion_manifest.json}"
 DERIVED_ROOT="${DERIVED_ROOT:-$PROJECT_DIR/data/cubicasa5k/derived_full_v2_gapaware}"
-SFT_OUT="${SFT_OUT:-$PROJECT_DIR/data/qwen_graph_sft/full_v2_gapaware}"
+SFT_OUT="${SFT_OUT:-$PROJECT_DIR/data/qwen_graph_sft/full_v2_gapaware_filtered}"
 SFT_MIN_ROOMS="${SFT_MIN_ROOMS:-1}"
 SFT_MAX_OTHER_OUTDOOR_FRACTION="${SFT_MAX_OTHER_OUTDOOR_FRACTION:-1.0}"
+# Drop plans with > 50% Other rooms, any sliver room box (shorter side < 5 on
+# the 0-1000 canvas) or two same-storey boxes that are near-duplicates.
+SFT_MAX_OTHER_FRACTION="${SFT_MAX_OTHER_FRACTION:-0.5}"
+SFT_MIN_BOX_SIDE="${SFT_MIN_BOX_SIDE:-5}"
+SFT_MAX_BOX_IOU="${SFT_MAX_BOX_IOU:-0.95}"
 
 SOURCE_MANIFEST="$DERIVED_ROOT/source_manifest.jsonl"
 ENRICHED_MANIFEST="$DERIVED_ROOT/cubigraph_manifest.jsonl"
@@ -69,7 +74,9 @@ if [[ ! -f "$SFT_OUT/dataset_manifest.json" ]]; then
   python -m retrieval_app.scripts.build_qwen_graph_sft_dataset \
     --canonical-corpus "$CANONICAL_CORPUS" --exclude-identities "$EXCLUSIONS" \
     --output-dir "$SFT_OUT" --min-rooms "$SFT_MIN_ROOMS" \
-    --max-other-outdoor-fraction "$SFT_MAX_OTHER_OUTDOOR_FRACTION"
+    --max-other-outdoor-fraction "$SFT_MAX_OTHER_OUTDOOR_FRACTION" \
+    --max-other-fraction "$SFT_MAX_OTHER_FRACTION" --min-box-side "$SFT_MIN_BOX_SIDE" \
+    --max-box-iou "$SFT_MAX_BOX_IOU"
 fi
 
 # Provenance: what code, inputs and settings produced this dataset. Written to
@@ -78,6 +85,7 @@ PROVENANCE="$DERIVED_ROOT/PROVENANCE.json"
 REPO_DIR="$REPO_DIR" CUBIGRAPH_REPO="$CUBIGRAPH_REPO" CUBICASA_ROOT="$CUBICASA_ROOT" \
 EXCLUSIONS="$EXCLUSIONS" DERIVED_ROOT="$DERIVED_ROOT" SFT_OUT="$SFT_OUT" \
 SFT_MIN_ROOMS="$SFT_MIN_ROOMS" SFT_MAX_OTHER_OUTDOOR_FRACTION="$SFT_MAX_OTHER_OUTDOOR_FRACTION" \
+SFT_MAX_OTHER_FRACTION="$SFT_MAX_OTHER_FRACTION" SFT_MIN_BOX_SIDE="$SFT_MIN_BOX_SIDE" SFT_MAX_BOX_IOU="$SFT_MAX_BOX_IOU" \
 python - "$PROVENANCE" <<'PY'
 import datetime, hashlib, json, os, socket, subprocess, sys
 from pathlib import Path
@@ -117,6 +125,7 @@ files = {
     "sft_train": sft / "train.jsonl",
     "sft_val": sft / "val.jsonl",
     "sft_manifest": sft / "dataset_manifest.json",
+    "sft_quality_excluded": sft / "quality_excluded.jsonl",
 }
 record = {
     "created_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
@@ -130,7 +139,10 @@ record = {
     "source_counts": source,
     "split": "hash of plan_id, 85% train / 15% val (CubiCasa train/val/test.txt not used); Manual20 excluded = test",
     "sft_filters": {"min_rooms": int(env["SFT_MIN_ROOMS"]),
-                    "max_other_outdoor_fraction": float(env["SFT_MAX_OTHER_OUTDOOR_FRACTION"])},
+                    "max_other_outdoor_fraction": float(env["SFT_MAX_OTHER_OUTDOOR_FRACTION"]),
+                    "max_other_fraction": float(env["SFT_MAX_OTHER_FRACTION"]),
+                    "min_box_side": float(env["SFT_MIN_BOX_SIDE"]),
+                    "max_box_iou": float(env["SFT_MAX_BOX_IOU"])},
     "files": {k: {"path": str(p), "lines": lines(p) if p.suffix == ".jsonl" else None, "sha256": sha256(p)}
               for k, p in files.items() if p.is_file()},
 }
