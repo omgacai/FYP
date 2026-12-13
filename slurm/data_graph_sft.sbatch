@@ -24,8 +24,8 @@ DERIVED_ROOT="${DERIVED_ROOT:-$PROJECT_DIR/data/cubicasa5k/derived_full_v2_gapaw
 SFT_OUT="${SFT_OUT:-$PROJECT_DIR/data/qwen_graph_sft/full_v2_gapaware_filtered}"
 SFT_MIN_ROOMS="${SFT_MIN_ROOMS:-1}"
 SFT_MAX_OTHER_OUTDOOR_FRACTION="${SFT_MAX_OTHER_OUTDOOR_FRACTION:-1.0}"
-# Drop plans with > 50% Other rooms, any sliver room box (shorter side < 5 on
-# the 0-1000 canvas) or two same-storey boxes that are near-duplicates.
+# Drop plans with > 50% Other rooms or two near-duplicate same-storey boxes.
+# Sliver rooms (box side < 5 on the 0-1000 canvas) are removed, not the plan.
 SFT_MAX_OTHER_FRACTION="${SFT_MAX_OTHER_FRACTION:-0.5}"
 SFT_MIN_BOX_SIDE="${SFT_MIN_BOX_SIDE:-5}"
 SFT_MAX_BOX_IOU="${SFT_MAX_BOX_IOU:-0.95}"
@@ -126,6 +126,7 @@ files = {
     "sft_val": sft / "val.jsonl",
     "sft_manifest": sft / "dataset_manifest.json",
     "sft_quality_excluded": sft / "quality_excluded.jsonl",
+    "sft_sliver_rooms_removed": sft / "sliver_rooms_removed.jsonl",
 }
 record = {
     "created_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),

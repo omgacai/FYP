@@ -153,35 +153,63 @@ def _box_iou(a: list[float], b: list[float]) -> float:
     return intersection / union if union > 0 else 1.0
 
 
-def malformed_box_reason(rooms: list[dict[str, Any]], image_size: Any, *, min_box_side: float, max_box_iou: float) -> str | None:
-    """Flag sliver boxes (a side under ``min_box_side`` on the 0-1000 canvas) and
-    same-storey rooms whose boxes overlap with IoU above ``max_box_iou``."""
-    if min_box_side <= 0 and max_box_iou >= 1:
+def _canvas_box(box: Any, image_size: Any) -> list[float] | None:
+    if not isinstance(box, list) or len(box) != 4 or not all(isinstance(v, (int, float)) for v in box):
         return None
     if not isinstance(image_size, list) or len(image_size) != 2 or not all(isinstance(v, (int, float)) and v > 0 for v in image_size):
-        return "invalid_image_size"
+        return None
     width, height = image_size
+    return [box[0] * 1000 / width, box[1] * 1000 / height, box[2] * 1000 / width, box[3] * 1000 / height]
+
+
+def drop_sliver_rooms(record: dict[str, Any], min_box_side: float) -> tuple[dict[str, Any], list[str], int]:
+    """Remove rooms whose box is a sliver (shorter side below ``min_box_side`` on
+    the 0-1000 canvas) together with their edges.  These come from degenerate
+    SVG spaces that are not visible in the image.  Malformed boxes are left for
+    canonical_graph to reject."""
+    if min_box_side <= 0 or not isinstance(record.get("rooms"), list):
+        return record, [], 0
+    removed = []
+    for room in record["rooms"]:
+        box = _canvas_box(room.get("bbox_xyxy"), record.get("image_size")) if isinstance(room, dict) else None
+        if box is not None and min(box[2] - box[0], box[3] - box[1]) < min_box_side:
+            removed.append(room.get("room_id"))
+    if not removed:
+        return record, [], 0
+    gone = set(removed)
+    cleaned = dict(record)
+    cleaned["rooms"] = [room for room in record["rooms"] if room.get("room_id") not in gone]
+    dropped_edges = 0
+    for field in EDGE_FIELDS:
+        if isinstance(record.get(field), list):
+            kept = [edge for edge in record[field]
+                    if not (isinstance(edge, dict) and (edge.get("room_a") in gone or edge.get("room_b") in gone))]
+            dropped_edges += len(record[field]) - len(kept)
+            cleaned[field] = kept
+    return cleaned, removed, dropped_edges
+
+
+def overlapping_box_reason(rooms: list[dict[str, Any]], image_size: Any, *, max_box_iou: float) -> str | None:
+    """Flag two same-storey rooms whose boxes overlap with IoU above ``max_box_iou``
+    (near-duplicate spaces; L-shaped rooms covering a neighbour stay well below)."""
+    if max_box_iou >= 1:
+        return None
     boxes = []
     for room in rooms:
-        box = room.get("bbox_xyxy")
-        if not isinstance(box, list) or len(box) != 4 or not all(isinstance(v, (int, float)) for v in box):
+        box = _canvas_box(room.get("bbox_xyxy"), image_size)
+        if box is None:
             return f"invalid_bbox_{room.get('room_id')}"
-        x0, y0, x1, y1 = box[0] * 1000 / width, box[1] * 1000 / height, box[2] * 1000 / width, box[3] * 1000 / height
-        side = min(x1 - x0, y1 - y0)
-        if side < min_box_side:
-            return f"sliver_box_{room.get('room_id')}_side_{side:.2f}_below_{min_box_side:g}"
-        boxes.append((room.get("level", 1), room.get("room_id"), [x0, y0, x1, y1]))
-    if max_box_iou < 1:
-        for index, (level_a, id_a, box_a) in enumerate(boxes):
-            for level_b, id_b, box_b in boxes[index + 1:]:
-                if level_a == level_b:
-                    iou = _box_iou(box_a, box_b)
-                    if iou > max_box_iou:
-                        return f"overlapping_boxes_{id_a}_{id_b}_iou_{iou:.3f}_exceeds_{max_box_iou:g}"
+        boxes.append((room.get("level", 1), room.get("room_id"), box))
+    for index, (level_a, id_a, box_a) in enumerate(boxes):
+        for level_b, id_b, box_b in boxes[index + 1:]:
+            if level_a == level_b:
+                iou = _box_iou(box_a, box_b)
+                if iou > max_box_iou:
+                    return f"overlapping_boxes_{id_a}_{id_b}_iou_{iou:.3f}_exceeds_{max_box_iou:g}"
     return None
 
 
-REASON_KINDS = ("fewer_than", "other_fraction", "other_or_outdoor_fraction", "sliver_box", "overlapping_boxes", "invalid")
+REASON_KINDS = ("fewer_than", "other_fraction", "other_or_outdoor_fraction", "overlapping_boxes", "invalid")
 
 
 def reason_kind(reason: str) -> str:
@@ -190,7 +218,7 @@ def reason_kind(reason: str) -> str:
 
 def quality_exclusion_reason(
     record: dict[str, Any], *, min_rooms: int, max_other_outdoor_fraction: float,
-    max_other_fraction: float = 1.0, min_box_side: float = 0.0, max_box_iou: float = 1.0,
+    max_other_fraction: float = 1.0, max_box_iou: float = 1.0,
 ) -> str | None:
     """Return a reproducible reason to omit weak silver supervision."""
     rooms = record.get("rooms")
@@ -208,7 +236,7 @@ def quality_exclusion_reason(
     weak = sum(category in {"Other", "Outdoor"} for category in categories) / total
     if weak > max_other_outdoor_fraction:
         return f"other_or_outdoor_fraction_{weak:.3f}_exceeds_{max_other_outdoor_fraction:.3f}"
-    return malformed_box_reason(rooms, record.get("image_size"), min_box_side=min_box_side, max_box_iou=max_box_iou)
+    return overlapping_box_reason(rooms, record.get("image_size"), max_box_iou=max_box_iou)
 
 
 def system_prompt() -> str:
@@ -278,7 +306,7 @@ def main() -> None:
     parser.add_argument("--max-other-fraction", type=float, default=1.0,
                         help="Exclude when strictly more than this fraction of rooms are Other (Outdoor not counted).")
     parser.add_argument("--min-box-side", type=float, default=0.0,
-                        help="Exclude plans with any room box whose shorter side is below this, on the 0-1000 canvas (0 = off).")
+                        help="Remove rooms (and their edges) whose box's shorter side is below this on the 0-1000 canvas (0 = off).")
     parser.add_argument("--max-box-iou", type=float, default=1.0,
                         help="Exclude plans where two same-storey room boxes overlap with IoU strictly above this (1 = off).")
     parser.add_argument("--overwrite", action="store_true")
@@ -303,15 +331,19 @@ def main() -> None:
     source_rows = sorted(read_jsonl(source), key=lambda row: str(row.get("plan_id", "")))
     if args.limit:
         source_rows = source_rows[:args.limit]
-    records, excluded, quality_excluded, errors = [], [], [], []
+    records, excluded, quality_excluded, errors, sliver_removed = [], [], [], [], []
     for row in source_rows:
         identity = row.get("source_identity")
         if isinstance(identity, str) and identity.strip("/") in exclusions:
             excluded.append({"plan_id": row.get("plan_id"), "source_identity": identity, "reason": "explicit_training_exclusion"})
             continue
+        row, slivers, sliver_edges = drop_sliver_rooms(row, args.min_box_side)
+        if slivers:
+            sliver_removed.append({"plan_id": row.get("plan_id"), "source_identity": identity,
+                                   "rooms": slivers, "edges": sliver_edges})
         quality_reason = quality_exclusion_reason(
             row, min_rooms=args.min_rooms, max_other_outdoor_fraction=args.max_other_outdoor_fraction,
-            max_other_fraction=args.max_other_fraction, min_box_side=args.min_box_side, max_box_iou=args.max_box_iou,
+            max_other_fraction=args.max_other_fraction, max_box_iou=args.max_box_iou,
         )
         if quality_reason:
             quality_excluded.append({"plan_id": row.get("plan_id"), "source_identity": identity, "reason": quality_reason})
@@ -331,6 +363,7 @@ def main() -> None:
     write_jsonl(destination / "excluded.jsonl", excluded)
     write_jsonl(destination / "quality_excluded.jsonl", quality_excluded)
     write_jsonl(destination / "errors.jsonl", errors)
+    write_jsonl(destination / "sliver_rooms_removed.jsonl", sliver_removed)
     metadata = {
         "schema_version": SCHEMA_VERSION,
         "label_tier": LABEL_TIER,
@@ -346,8 +379,12 @@ def main() -> None:
                            "max_other_fraction": args.max_other_fraction, "min_box_side": args.min_box_side,
                            "max_box_iou": args.max_box_iou,
                            "rule": ("Drop when rooms < min_rooms; Other fraction > max_other_fraction; Other+Outdoor "
-                                    "fraction > max_other_outdoor_fraction; any room box's shorter side < min_box_side "
-                                    "on the 0-1000 canvas; or two same-storey boxes have IoU > max_box_iou."),
+                                    "fraction > max_other_outdoor_fraction; or two same-storey boxes have IoU > max_box_iou. "
+                                    "Before these checks, rooms whose box's shorter side < min_box_side on the 0-1000 "
+                                    "canvas are removed with their edges (sliver_rooms_removed.jsonl)."),
+                           "sliver_rooms_removed": sum(len(item["rooms"]) for item in sliver_removed),
+                           "sliver_edges_removed": sum(item["edges"] for item in sliver_removed),
+                           "plans_with_sliver_rooms": len(sliver_removed),
                            "reasons": dict(sorted(Counter(reason_kind(item["reason"]) for item in quality_excluded).items()))},
     }
     (destination / "dataset_manifest.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")

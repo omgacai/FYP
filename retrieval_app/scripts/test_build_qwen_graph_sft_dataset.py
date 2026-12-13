@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from retrieval_app.scripts.build_qwen_graph_sft_dataset import canonical_graph, main, quality_exclusion_reason
+from retrieval_app.scripts.build_qwen_graph_sft_dataset import canonical_graph, drop_sliver_rooms, main, quality_exclusion_reason
 from retrieval_app.scripts.train_qwen_graph_lora import token_accuracy
 
 
@@ -91,12 +91,17 @@ class BuildQwenGraphSftDatasetTest(unittest.TestCase):
         reason = quality_exclusion_reason(record, min_rooms=1, max_other_outdoor_fraction=1.0, max_other_fraction=0.5)
         self.assertTrue(reason.startswith("other_fraction_0.667"))
 
-    def test_sliver_box_is_flagged(self):
+    def test_sliver_room_and_its_edges_are_removed_not_the_plan(self):
         record = source_record()
-        record["rooms"][0]["bbox_xyxy"] = [100, 10, 100.4, 80]  # 2 units wide on the 0-1000 canvas
-        self.assertIsNone(quality_exclusion_reason(record, min_rooms=1, max_other_outdoor_fraction=1.0))
-        reason = quality_exclusion_reason(record, min_rooms=1, max_other_outdoor_fraction=1.0, min_box_side=5)
-        self.assertTrue(reason.startswith("sliver_box_bed"))
+        record["rooms"].append({"room_id": "line", "category_name": "Other", "bbox_xyxy": [90, 10, 90.4, 80]})
+        record["silver_edges"].append({"room_a": "line", "room_b": "bed", "predicate": "adjacent_to"})
+        cleaned, removed, edges = drop_sliver_rooms(record, 5)
+        self.assertEqual((removed, edges), (["line"], 1))
+        self.assertEqual([room["room_id"] for room in cleaned["rooms"]], ["bed", "entry"])
+        self.assertEqual(len(cleaned["silver_edges"]), 1)
+        self.assertEqual(len(record["rooms"]), 3)  # input is not mutated
+        self.assertEqual(len(canonical_graph(cleaned)["edges"]), 1)
+        self.assertIs(drop_sliver_rooms(record, 0)[0], record)
 
     def test_duplicate_boxes_flagged_only_on_same_storey(self):
         record = source_record()
