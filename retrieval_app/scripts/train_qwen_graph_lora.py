@@ -17,16 +17,19 @@ node.
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from retrieval_app.scripts.training_config import ConfigError, load_experiment_config
+from retrieval_app.scripts.training_config import DEFAULTS, ConfigError, load_experiment_config
 
 
 def read_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -67,39 +70,167 @@ def token_accuracy(eval_prediction: Any) -> dict[str, float]:
     return {"token_accuracy": float(np.mean(predictions[mask] == labels[mask]))}
 
 
-def tensorboard_callback(log_dir: Path, epoch_metrics_path: Path) -> Any:
-    """Use a direct callback for compatibility with the SOC Transformers build."""
-    from torch.utils.tensorboard import SummaryWriter
+def utc_now() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def append_jsonl(path: Path, record: dict[str, Any]) -> None:
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, sort_keys=True) + "\n")
+
+
+def checkpoint_step(path: Path) -> int:
+    try:
+        return int(path.name.rsplit("-", 1)[1])
+    except (IndexError, ValueError):
+        return -1
+
+
+def list_checkpoints(output_dir: Path) -> list[Path]:
+    """``checkpoint-N`` directories that finished saving, oldest first."""
+    if not output_dir.is_dir():
+        return []
+    found = [path for path in output_dir.glob("checkpoint-*")
+             if path.is_dir() and checkpoint_step(path) >= 0 and (path / "trainer_state.json").is_file()]
+    return sorted(found, key=checkpoint_step)
+
+
+def resolve_resume(value: str, output_dir: Path) -> Path:
+    """Turn ``latest`` or a path into a checkpoint directory the Trainer can resume."""
+    if value == "latest":
+        checkpoints = list_checkpoints(output_dir)
+        if not checkpoints:
+            raise FileNotFoundError(f"--resume-from latest: no complete checkpoint-* under {output_dir}")
+        return checkpoints[-1]
+    path = Path(value).expanduser().resolve()
+    if not (path / "trainer_state.json").is_file():
+        raise FileNotFoundError(
+            f"--resume-from {path}: not a Trainer checkpoint (no trainer_state.json). "
+            "Point at a checkpoint-N directory, not the final adapter/ (use [model].init_adapter for that).")
+    return path
+
+
+def run_logger(output_dir: Path, *, use_tensorboard: bool = True) -> Any:
+    """Print one readable line per logging step and record checkpoints.
+
+    Every line goes to stdout (the Slurm .out file) and to ``<run>/train.log``,
+    so ``tail -f <run>/train.log`` works without knowing the job ID. Raw values
+    go to ``train_log.jsonl``; every saved checkpoint to ``checkpoints.jsonl``.
+    """
     from transformers import TrainerCallback
 
-    writer = SummaryWriter(log_dir=str(log_dir))
+    writer = None
+    if use_tensorboard:
+        try:
+            from torch.utils.tensorboard import SummaryWriter
+            writer = SummaryWriter(log_dir=str(output_dir / "tensorboard"))
+        except ImportError:
+            writer = None
+    log_file = (output_dir / "train.log").open("a", encoding="utf-8")
 
-    class MetricsCallback(TrainerCallback):
+    def emit(line: str) -> None:
+        print(line, flush=True)
+        log_file.write(line + "\n")
+        log_file.flush()
+
+    class RunLogger(TrainerCallback):
+        last_train: dict[str, float] = {}
+        last_eval: dict[str, float] = {}
+        start_time = 0.0
+        start_step = 0
+
+        def on_train_begin(self, args, state, _control, **_kwargs):
+            self.start_time, self.start_step = time.time(), state.global_step
+            total_epochs = getattr(state, "num_train_epochs", None) or args.num_train_epochs
+            emit(f"[start] {utc_now()} step {state.global_step}/{state.max_steps} "
+                 f"({total_epochs:g} epochs) run dir {output_dir}")
+
         def on_log(self, _args, state, _control, logs=None, **_kwargs):
             numeric = {key: float(value) for key, value in (logs or {}).items()
-                       if isinstance(value, (int, float))}
-            for key, value in numeric.items():
-                writer.add_scalar(key, value, state.global_step)
-            if numeric:
-                print("METRICS " + json.dumps({"step": state.global_step, **numeric}, sort_keys=True), flush=True)
+                       if isinstance(value, (int, float)) and not isinstance(value, bool)}
+            if not numeric:
+                return
+            if writer is not None:
+                for key, value in numeric.items():
+                    writer.add_scalar(key, value, state.global_step)
+            append_jsonl(output_dir / "train_log.jsonl", {"time": utc_now(), "step": state.global_step, **numeric})
+            total_epochs = getattr(state, "num_train_epochs", None) or _args.num_train_epochs
+            head = (f"step {state.global_step:>6}/{state.max_steps} | "
+                    f"epoch {numeric.get('epoch', state.epoch or 0):.3f}/{total_epochs:g}")
+            if "loss" in numeric:
+                self.last_train = numeric
+                done = state.global_step - self.start_step
+                per_step = (time.time() - self.start_time) / done if done > 0 else 0.0
+                eta = per_step * (state.max_steps - state.global_step)
+                acc = numeric.get("train_token_accuracy")
+                emit(f"[train] {head} | loss {numeric['loss']:.4f} | "
+                     f"acc {'n/a' if acc is None else format(acc, '.4f')} | "
+                     f"lr {numeric.get('learning_rate', 0):.2e} | grad_norm {numeric.get('grad_norm', float('nan')):.3f} | "
+                     f"{per_step:.1f}s/step | eta {datetime.timedelta(seconds=int(eta))}")
+            elif "eval_loss" in numeric:
+                self.last_eval = numeric
+                emit(f"[eval ] {head} | eval_loss {numeric['eval_loss']:.4f} | "
+                     f"eval_acc {numeric.get('eval_token_accuracy', float('nan')):.4f}")
+                append_jsonl(output_dir / "epoch_metrics.jsonl",
+                             {"epoch": state.epoch, "step": state.global_step, **numeric})
+            elif "train_runtime" in numeric:
+                emit(f"[done ] {head} | train_loss {numeric.get('train_loss', float('nan')):.4f} | "
+                     f"runtime {datetime.timedelta(seconds=int(numeric['train_runtime']))}")
 
-        def on_evaluate(self, _args, state, _control, metrics=None, **_kwargs):
-            """Keep a compact, auditable validation record for every epoch."""
+        def on_save(self, args, state, _control, **_kwargs):
+            path = Path(args.output_dir) / f"checkpoint-{state.global_step}"
             record = {
-                "epoch": state.epoch,
-                "step": state.global_step,
-                **{key: float(value) for key, value in (metrics or {}).items()
-                   if isinstance(value, (int, float))},
+                "time": utc_now(), "step": state.global_step, "epoch": state.epoch, "path": str(path),
+                "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
+                "train_loss": self.last_train.get("loss"), "train_token_accuracy": self.last_train.get("train_token_accuracy"),
+                "eval_loss": self.last_eval.get("eval_loss"), "eval_token_accuracy": self.last_eval.get("eval_token_accuracy"),
+                "best_checkpoint_so_far": state.best_model_checkpoint,
             }
-            with epoch_metrics_path.open("a", encoding="utf-8") as handle:
-                handle.write(json.dumps(record, sort_keys=True) + "\n")
+            append_jsonl(output_dir / "checkpoints.jsonl", record)
+            emit(f"[save ] step {state.global_step} -> {path}  (best so far: {state.best_model_checkpoint})")
 
-        def on_train_end(self, _args, _state, _control, **_kwargs):
-            writer.flush()
-            writer.close()
+        def on_train_end(self, *_args, **_kwargs):
+            if writer is not None:
+                writer.flush()
+                writer.close()
+            log_file.flush()
 
-    return MetricsCallback()
+    return RunLogger()
 
+
+def accuracy_trainer_class() -> Any:
+    """A Trainer that also reports teacher-forced token accuracy on training batches.
+
+    Correct/total target tokens are summed over every micro-batch between two
+    log lines, so the number matches the logged loss window.
+    """
+    import torch
+    from transformers import Trainer
+
+    class AccuracyTrainer(Trainer):
+        def __init__(self, *args: Any, **kwargs: Any):
+            super().__init__(*args, **kwargs)
+            self._correct = 0
+            self._total = 0
+
+        def compute_loss(self, model, inputs, return_outputs=False, **kwargs):
+            loss, outputs = super().compute_loss(model, inputs, return_outputs=True, **kwargs)
+            if model.training and "labels" in inputs and getattr(outputs, "logits", None) is not None:
+                with torch.no_grad():
+                    predictions = outputs.logits[:, :-1].argmax(dim=-1)
+                    labels = inputs["labels"][:, 1:].to(predictions.device)
+                    mask = labels != -100
+                    self._correct += int((predictions[mask] == labels[mask]).sum())
+                    self._total += int(mask.sum())
+            return (loss, outputs) if return_outputs else loss
+
+        def log(self, logs: dict[str, float], *args: Any, **kwargs: Any) -> None:
+            if "loss" in logs and self._total:
+                logs["train_token_accuracy"] = self._correct / self._total
+                self._correct = self._total = 0
+            super().log(logs, *args, **kwargs)
+
+    return AccuracyTrainer
 
 @dataclass
 class RasterSftCollator:
@@ -175,37 +306,57 @@ def git_commit() -> str | None:
         return None
 
 
+def build_parser() -> argparse.ArgumentParser:
+    """Flags default to ``None``; values come from DEFAULTS, then the TOML, then the command line."""
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    add = parser.add_argument
+    add("--config", type=Path, help="Experiment TOML (configs/<family>/YYYY-MM-DD_name.toml); flags override it")
+    add("--dry-run", action="store_true", help="Print resolved settings and exit without loading torch")
+    add("--resume-from", metavar="CHECKPOINT|latest",
+        help="Continue training from a checkpoint-N directory (optimizer, scheduler, step and RNG restored). "
+             "'latest' picks the newest checkpoint in this run's output directory.")
+    add("--dataset-dir", type=Path, help="Directory with train.jsonl and val.jsonl")
+    add("--corpus-root", type=Path, help="Root resolving relative image_path values")
+    add("--output-dir", type=Path, help="Defaults to [output].root/<config file stem> with --config")
+    add("--init-adapter", type=Path, help="Start from an existing LoRA adapter's weights (fresh optimizer and step 0)")
+    add("--model")
+    add("--task-name", help="Auditable label for this SFT run")
+    add("--max-pixels", type=int)
+    add("--lora-r", type=int)
+    add("--lora-alpha", type=int)
+    add("--lora-dropout", type=float)
+    add("--lora-target-modules", nargs="+")
+    add("--epochs", type=float)
+    add("--max-steps", type=int, help="Positive value caps the run; -1 uses --epochs")
+    add("--learning-rate", type=float)
+    add("--lr-scheduler-type")
+    add("--warmup-ratio", type=float)
+    add("--weight-decay", type=float)
+    add("--max-grad-norm", type=float)
+    add("--optim")
+    add("--per-device-train-batch-size", type=int)
+    add("--per-device-eval-batch-size", type=int)
+    add("--gradient-accumulation-steps", type=int)
+    add("--gradient-checkpointing", action=argparse.BooleanOptionalAction,
+        help="Recompute activations during backward pass to reduce GPU memory use")
+    add("--dataloader-num-workers", type=int)
+    add("--seed", type=int)
+    add("--eval-strategy", choices=("steps", "epoch"))
+    add("--save-strategy", choices=("steps", "epoch"))
+    add("--eval-steps", type=int)
+    add("--save-steps", type=int)
+    add("--save-total-limit", type=int, help="Checkpoints kept on disk (the best one is always kept)")
+    add("--logging-steps", type=int, help="Print a [train] line every N optimizer steps")
+    return parser
+
+
 def main() -> None:
     pre = argparse.ArgumentParser(add_help=False)
     pre.add_argument("--config", type=Path)
     config_path = pre.parse_known_args()[0].config
 
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--config", type=Path, help="Experiment TOML (configs/<family>/YYYY-MM-DD_name.toml); flags override it")
-    parser.add_argument("--dry-run", action="store_true", help="Print resolved settings and exit without loading torch")
-    parser.add_argument("--dataset-dir", type=Path, help="Directory with train.jsonl and val.jsonl")
-    parser.add_argument("--corpus-root", type=Path, help="Root resolving relative image_path values")
-    parser.add_argument("--output-dir", type=Path, help="Defaults to [output].root/<config file stem> with --config")
-    parser.add_argument("--init-adapter", type=Path,
-                        help="Optional existing LoRA adapter to continue training; output must be a fresh directory.")
-    parser.add_argument("--model", default="Qwen/Qwen3-VL-8B-Instruct")
-    parser.add_argument("--epochs", type=float, default=1.0)
-    parser.add_argument("--max-steps", type=int, default=20, help="Positive value caps a smoke run; -1 uses --epochs")
-    parser.add_argument("--learning-rate", type=float, default=2e-4)
-    parser.add_argument("--lora-r", type=int, default=16)
-    parser.add_argument("--lora-alpha", type=int, default=32)
-    parser.add_argument("--lora-dropout", type=float, default=0.05)
-    parser.add_argument("--gradient-accumulation-steps", type=int, default=8)
-    parser.add_argument("--eval-steps", type=int, default=5)
-    parser.add_argument("--save-steps", type=int, default=5)
-    parser.add_argument("--eval-strategy", choices=("steps", "epoch"), default="steps")
-    parser.add_argument("--save-strategy", choices=("steps", "epoch"), default="steps")
-    parser.add_argument("--max-pixels", type=int, default=501_760)
-    parser.add_argument("--gradient-checkpointing", action="store_true",
-                        help="Recompute activations during backward pass to reduce GPU memory use.")
-    parser.add_argument("--per-device-train-batch-size", type=int, default=1)
-    parser.add_argument("--seed", type=int, default=20261017)
-    parser.add_argument("--task-name", default="graph_extraction", help="Auditable label for this SFT run.")
+    parser = build_parser()
+    parser.set_defaults(**DEFAULTS)
     experiment = None
     if config_path:
         try:
@@ -223,13 +374,30 @@ def main() -> None:
         parser.error("missing required settings: " + ", ".join(missing))
     if args.max_steps == 0 or args.max_steps < -1:
         parser.error("--max-steps must be positive or -1")
-    if args.epochs <= 0 or args.per_device_train_batch_size < 1 or args.gradient_accumulation_steps < 1 or args.eval_steps < 1 or args.save_steps < 1:
-        parser.error("--epochs, --per-device-train-batch-size, --gradient-accumulation-steps, --eval-steps, and --save-steps must be positive")
+    positive = ("epochs", "per_device_train_batch_size", "per_device_eval_batch_size", "gradient_accumulation_steps",
+                "eval_steps", "save_steps", "save_total_limit", "logging_steps")
+    if any(getattr(args, name) <= 0 for name in positive):
+        parser.error("these must be positive: " + ", ".join("--" + name.replace("_", "-") for name in positive))
+
+    output_dir = args.output_dir.expanduser().resolve()
+    resume_checkpoint: Path | None = None
+    if args.resume_from:
+        try:
+            resume_checkpoint = resolve_resume(args.resume_from, output_dir)
+        except FileNotFoundError as error:
+            parser.error(str(error))
+    resuming_in_place = resume_checkpoint is not None and resume_checkpoint.parent == output_dir
+    if config_path and resuming_in_place and (output_dir / "config.toml").is_file():
+        if (output_dir / "config.toml").read_bytes() != Path(config_path).read_bytes():
+            parser.error(f"{config_path} differs from {output_dir / 'config.toml'} used when this run started. "
+                         "Resume with the original config, or make a new config that sets "
+                         "[model].init_adapter to the checkpoint.")
+
     experiment_record = None
     if experiment:
         experiment_record = {
             **experiment["experiment"], "run_name": experiment["run_name"],
-            "config_path": str(config_path.resolve()), "git_commit": git_commit(), "argv": sys.argv[1:],
+            "config_path": str(Path(config_path).resolve()), "git_commit": git_commit(), "argv": sys.argv[1:],
         }
     if args.dry_run:
         resolved = {key: (str(value) if isinstance(value, Path) else value) for key, value in vars(args).items()}
@@ -237,19 +405,27 @@ def main() -> None:
             "train.jsonl exists": (args.dataset_dir.expanduser() / "train.jsonl").is_file(),
             "val.jsonl exists": (args.dataset_dir.expanduser() / "val.jsonl").is_file(),
             "corpus_root exists": args.corpus_root.expanduser().is_dir(),
-            "output_dir is fresh": not args.output_dir.expanduser().exists(),
         }
-        print(json.dumps({"experiment": experiment_record, "resolved_args": resolved, "checks": checks}, indent=2))
+        if resume_checkpoint is None:
+            checks["output_dir is fresh"] = not output_dir.exists()
+        else:
+            checks["resume checkpoint"] = str(resume_checkpoint)
+            checks["resuming in the same run dir"] = resuming_in_place
+            if not resuming_in_place:
+                checks["output_dir is fresh"] = not output_dir.exists()
+        print(json.dumps({"experiment": experiment_record, "output_dir": str(output_dir),
+                          "existing_checkpoints": [str(path) for path in list_checkpoints(output_dir)],
+                          "resolved_args": resolved, "checks": checks}, indent=2))
         return
 
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
     import torch
     from peft import LoraConfig, PeftModel, TaskType, get_peft_model
-    from transformers import AutoProcessor, Qwen3VLForConditionalGeneration, Trainer, TrainingArguments, set_seed
+    from transformers import AutoProcessor, PrinterCallback, Qwen3VLForConditionalGeneration, TrainingArguments, set_seed
 
     if not torch.cuda.is_available():
         raise RuntimeError("Run LoRA training on an allocated CUDA GPU node, not a login node.")
-    dataset_dir, corpus_root, output_dir = (args.dataset_dir.expanduser().resolve(), args.corpus_root.expanduser().resolve(), args.output_dir.expanduser().resolve())
+    dataset_dir, corpus_root = args.dataset_dir.expanduser().resolve(), args.corpus_root.expanduser().resolve()
     train_rows = read_jsonl(dataset_dir / "train.jsonl")
     val_rows = read_jsonl(dataset_dir / "val.jsonl")
     for record in [*train_rows, *val_rows]:
@@ -257,38 +433,44 @@ def main() -> None:
         user_content = messages[1].get("content", []) if isinstance(messages, list) and len(messages) > 1 else []
         if any(isinstance(item, dict) and item.get("type") == "image" for item in user_content):
             resolve_image(record, corpus_root)
-    output_dir.mkdir(parents=True, exist_ok=False)
-    if config_path:
-        shutil.copyfile(config_path, output_dir / "config.toml")
-    (output_dir / "run_config.json").write_text(json.dumps({
-        "experiment": experiment_record,
-        "task_name": args.task_name, "model": args.model, "dataset_dir": str(dataset_dir), "corpus_root": str(corpus_root),
-        "train_records": len(train_rows), "val_records": len(val_rows), "epochs": args.epochs,
-        "max_steps": args.max_steps, "learning_rate": args.learning_rate, "lora_r": args.lora_r,
-        "lora_alpha": args.lora_alpha, "lora_dropout": args.lora_dropout, "per_device_train_batch_size": args.per_device_train_batch_size,
-        "gradient_accumulation_steps": args.gradient_accumulation_steps, "max_pixels": args.max_pixels,
-        "gradient_checkpointing": args.gradient_checkpointing,
-        "eval_strategy": args.eval_strategy, "save_strategy": args.save_strategy,
-        "eval_steps": args.eval_steps, "save_steps": args.save_steps,
-        "init_adapter": str(args.init_adapter.expanduser().resolve()) if args.init_adapter else None,
-        "tensorboard_dir": str(output_dir / "tensorboard"),
-        "seed": args.seed, "torch": torch.__version__, "cuda_device": torch.cuda.get_device_name(0),
-    }, indent=2) + "\n", encoding="utf-8")
+    output_dir.mkdir(parents=True, exist_ok=resuming_in_place)
+    init_adapter = args.init_adapter.expanduser().resolve() if args.init_adapter else None
+    if not resuming_in_place:
+        if config_path:
+            shutil.copyfile(config_path, output_dir / "config.toml")
+        (output_dir / "run_config.json").write_text(json.dumps({
+            "experiment": experiment_record, "output_dir": str(output_dir),
+            "dataset_dir": str(dataset_dir), "corpus_root": str(corpus_root),
+            "train_records": len(train_rows), "val_records": len(val_rows),
+            "resolved_args": {key: (str(value) if isinstance(value, Path) else value) for key, value in vars(args).items()},
+            "init_adapter": str(init_adapter) if init_adapter else None,
+            "resumed_from_other_run": str(resume_checkpoint) if resume_checkpoint else None,
+            "tensorboard_dir": str(output_dir / "tensorboard"),
+            "torch": torch.__version__, "cuda_device": torch.cuda.get_device_name(0),
+        }, indent=2) + "\n", encoding="utf-8")
+    append_jsonl(output_dir / "jobs.jsonl", {
+        "event": "start", "time": utc_now(), "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
+        "host": socket.gethostname(), "gpu": torch.cuda.get_device_name(0), "git_commit": git_commit(),
+        "argv": sys.argv[1:], "resume_from": str(resume_checkpoint) if resume_checkpoint else None,
+    })
+    print(f"== run dir      {output_dir}\n"
+          f"== live log     tail -f {output_dir / 'train.log'}\n"
+          f"== checkpoints  {output_dir}/checkpoint-<step>  (listed in checkpoints.jsonl)\n"
+          f"== resuming     {resume_checkpoint or 'no (fresh run)'}", flush=True)
+
     set_seed(args.seed)
     processor = AutoProcessor.from_pretrained(args.model, max_pixels=args.max_pixels)
     processor.tokenizer.padding_side = "right"
     model = Qwen3VLForConditionalGeneration.from_pretrained(args.model, torch_dtype=torch.bfloat16)
     model.config.use_cache = False
-    if args.init_adapter:
-        init_adapter = args.init_adapter.expanduser().resolve()
+    if init_adapter:
         if not (init_adapter / "adapter_config.json").is_file():
             raise FileNotFoundError(f"--init-adapter must contain adapter_config.json: {init_adapter}")
         model = PeftModel.from_pretrained(model, str(init_adapter), is_trainable=True)
     else:
         lora = LoraConfig(
             task_type=TaskType.CAUSAL_LM, r=args.lora_r, lora_alpha=args.lora_alpha,
-            lora_dropout=args.lora_dropout, bias="none",
-            target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
+            lora_dropout=args.lora_dropout, bias="none", target_modules=list(args.lora_target_modules),
         )
         model = get_peft_model(model, lora)
     if args.gradient_checkpointing:
@@ -297,26 +479,30 @@ def main() -> None:
         model.enable_input_require_grads()
     model.print_trainable_parameters()
     training_args = TrainingArguments(
-        output_dir=str(output_dir), per_device_train_batch_size=args.per_device_train_batch_size, per_device_eval_batch_size=1,
+        output_dir=str(output_dir), per_device_train_batch_size=args.per_device_train_batch_size,
+        per_device_eval_batch_size=args.per_device_eval_batch_size,
         gradient_accumulation_steps=args.gradient_accumulation_steps, learning_rate=args.learning_rate,
+        lr_scheduler_type=args.lr_scheduler_type, warmup_ratio=args.warmup_ratio, weight_decay=args.weight_decay,
+        max_grad_norm=args.max_grad_norm, optim=args.optim,
         num_train_epochs=args.epochs, max_steps=args.max_steps, bf16=True, fp16=False,
-        logging_steps=1,
+        logging_steps=args.logging_steps, logging_first_step=True, disable_tqdm=True,
         eval_strategy=args.eval_strategy, eval_steps=args.eval_steps,
         save_strategy=args.save_strategy, save_steps=args.save_steps,
-        save_total_limit=2, load_best_model_at_end=True,
+        save_total_limit=args.save_total_limit, load_best_model_at_end=True,
         metric_for_best_model="eval_token_accuracy", greater_is_better=True,
         report_to="none", remove_unused_columns=False, seed=args.seed,
-        dataloader_num_workers=0, optim="adamw_torch",
+        dataloader_num_workers=args.dataloader_num_workers,
         gradient_checkpointing=args.gradient_checkpointing,
     )
     collator = RasterSftCollator(processor=processor, corpus_root=corpus_root)
-    trainer = Trainer(
+    trainer = accuracy_trainer_class()(
         model=model, args=training_args, train_dataset=train_rows, eval_dataset=val_rows,
         data_collator=collator, compute_metrics=token_accuracy,
         preprocess_logits_for_metrics=preprocess_logits_for_metrics,
-        callbacks=[tensorboard_callback(output_dir / "tensorboard", output_dir / "epoch_metrics.jsonl")],
+        callbacks=[run_logger(output_dir)],
     )
-    trainer.train()
+    trainer.remove_callback(PrinterCallback)  # our RunLogger prints instead of raw dicts
+    trainer.train(resume_from_checkpoint=str(resume_checkpoint) if resume_checkpoint else None)
     (output_dir / "model_selection.json").write_text(json.dumps({
         "selection_split": "validation",
         "selection_metric": "eval_token_accuracy",
@@ -330,6 +516,12 @@ def main() -> None:
     processor.save_pretrained(str(output_dir / "adapter"))
     metrics = trainer.evaluate()
     (output_dir / "eval_metrics.json").write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+    append_jsonl(output_dir / "jobs.jsonl", {
+        "event": "end", "time": utc_now(), "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
+        "global_step": trainer.state.global_step, "best_checkpoint": trainer.state.best_model_checkpoint,
+        "adapter": str(output_dir / "adapter"),
+    })
+    print(f"== finished: best checkpoint {trainer.state.best_model_checkpoint}; best adapter saved to {output_dir / 'adapter'}")
     print(json.dumps(metrics, indent=2))
 
 

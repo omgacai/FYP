@@ -8,6 +8,14 @@
 # name. Override the GPU or time limit on the sbatch line, e.g.
 # `sbatch --gres=gpu:h100-96:1 --time=08:00:00 ...`. Extra arguments after the
 # config path are passed to the trainer and override the file.
+#
+# Resume a run that stopped (time limit, crash) from its newest checkpoint, or
+# from a specific one. Keep the same -J so the logs line up:
+#   sbatch -J "$(basename "$CFG" .toml)" slurm/train_lora.sbatch "$CFG" --resume-from latest
+#   sbatch -J "$(basename "$CFG" .toml)" slurm/train_lora.sbatch "$CFG" --resume-from ~/outputs/qwen_graph_lora/<run>/checkpoint-400
+#
+# Watch it live (one line per optimizer step):
+#   tail -f ~/outputs/qwen_graph_lora/<run>/train.log
 #SBATCH --job-name=train-lora
 #SBATCH --partition=gpu
 #SBATCH --gres=gpu:a100-80:1
@@ -33,7 +41,7 @@ CACHE_ROOT="${CACHE_ROOT:-$HOME/models}"
 [[ -f "$VENV_DIR/.ready" ]] || { echo "Missing ready marker: $VENV_DIR/.ready" >&2; exit 2; }
 
 mkdir -p "$REPO_DIR/slurm/logs" "$CACHE_ROOT/huggingface"
-export HF_HOME="$CACHE_ROOT/huggingface" TOKENIZERS_PARALLELISM=false
+export HF_HOME="$CACHE_ROOT/huggingface" TOKENIZERS_PARALLELISM=false PYTHONUNBUFFERED=1
 source "$VENV_DIR/bin/activate"
 cd "$REPO_DIR"
 [[ -f "$CONFIG" ]] || { echo "Missing config: $CONFIG (path is relative to $REPO_DIR)" >&2; exit 2; }

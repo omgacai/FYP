@@ -1,0 +1,56 @@
+# Every key the trainer understands, with its default. Copy this file to
+# configs/graph_lora/YYYY-MM-DD_experiment-name.toml, set [experiment], and
+# delete the lines you do not change. The trainer refuses to run this file
+# as is, because its name is not a dated run name.
+
+[experiment]
+name = "experiment-name"           # must match the file name
+date = 2026-01-01                  # must match the file name
+description = "What this run tests."
+hypothesis = ""
+parent = ""                        # config this one changes one thing from
+task_name = "graph_extraction"
+
+[data]
+dataset_dir = "~/data/qwen_graph_sft/full_v1"   # train.jsonl + val.jsonl
+corpus_root = "~/data/cubicasa5k"               # resolves relative image paths
+
+[model]
+name = "Qwen/Qwen3-VL-8B-Instruct"
+max_pixels = 501760
+init_adapter = ""                  # start from an adapter's weights (fresh optimizer, step 0); "" = new LoRA
+
+[lora]
+r = 16
+alpha = 32
+dropout = 0.05
+target_modules = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+
+[training]
+epochs = 1
+max_steps = 20                     # -1 = train for `epochs`
+learning_rate = 2e-4
+lr_scheduler_type = "linear"       # any transformers scheduler name, e.g. "cosine"
+warmup_ratio = 0.0
+weight_decay = 0.0
+max_grad_norm = 1.0
+optim = "adamw_torch"
+per_device_train_batch_size = 1
+per_device_eval_batch_size = 1
+gradient_accumulation_steps = 8    # effective batch = this x per-device batch
+gradient_checkpointing = false
+dataloader_num_workers = 0
+seed = 20261017
+
+[eval]
+eval_strategy = "steps"            # "steps" or "epoch"
+save_strategy = "steps"            # must match eval_strategy (best-checkpoint selection)
+eval_steps = 5
+save_steps = 5
+save_total_limit = 2               # checkpoints kept on disk; the best one is always kept
+
+[logging]
+steps = 1                          # print a [train] line every N optimizer steps
+
+[output]
+root = "~/outputs/qwen_graph_lora" # run goes to <root>/<this file's name>

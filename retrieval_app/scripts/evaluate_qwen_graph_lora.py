@@ -13,7 +13,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from retrieval_app.scripts.train_qwen_graph_lora import (
-    GraphSftCollator,
+    RasterSftCollator,
     preprocess_logits_for_metrics,
     read_jsonl,
     resolve_image,
@@ -61,7 +61,7 @@ def main() -> None:
             report_to="none", remove_unused_columns=False, dataloader_num_workers=0,
         ),
         eval_dataset=val_rows,
-        data_collator=GraphSftCollator(processor=processor, corpus_root=corpus_root),
+        data_collator=RasterSftCollator(processor=processor, corpus_root=corpus_root),
         compute_metrics=token_accuracy,
         preprocess_logits_for_metrics=preprocess_logits_for_metrics,
     )
