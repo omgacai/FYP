@@ -198,6 +198,32 @@ def run_logger(output_dir: Path, *, use_tensorboard: bool = True) -> Any:
     return RunLogger()
 
 
+def make_training_arguments(cls: Any, **kwargs: Any) -> Any:
+    """Build ``TrainingArguments`` on both transformers 4.x and 5.x.
+
+    transformers 5 removed ``warmup_ratio``; its ``warmup_steps`` takes a float
+    below 1 as a fraction of total steps instead. Any other argument the
+    installed version does not accept fails here with a readable message rather
+    than deep inside ``__init__``.
+    """
+    import inspect
+
+    accepted = set(inspect.signature(cls.__init__).parameters)
+    ratio = kwargs.pop("warmup_ratio", 0.0) or 0.0
+    if ratio:
+        if "warmup_ratio" in accepted:
+            kwargs["warmup_ratio"] = ratio
+        elif ratio < 1:
+            kwargs["warmup_steps"] = float(ratio)
+        else:
+            raise ValueError(f"warmup_ratio must be below 1, got {ratio}")
+    unknown = sorted(set(kwargs) - accepted)
+    if unknown:
+        import transformers
+        raise TypeError(f"transformers {transformers.__version__} TrainingArguments does not accept {unknown}")
+    return cls(**kwargs)
+
+
 def accuracy_trainer_class() -> Any:
     """A Trainer that also reports teacher-forced token accuracy on training batches.
 
@@ -478,8 +504,8 @@ def main() -> None:
         # their inputs to carry gradients for adapter updates.
         model.enable_input_require_grads()
     model.print_trainable_parameters()
-    training_args = TrainingArguments(
-        output_dir=str(output_dir), per_device_train_batch_size=args.per_device_train_batch_size,
+    training_args = make_training_arguments(
+        TrainingArguments, output_dir=str(output_dir), per_device_train_batch_size=args.per_device_train_batch_size,
         per_device_eval_batch_size=args.per_device_eval_batch_size,
         gradient_accumulation_steps=args.gradient_accumulation_steps, learning_rate=args.learning_rate,
         lr_scheduler_type=args.lr_scheduler_type, warmup_ratio=args.warmup_ratio, weight_decay=args.weight_decay,

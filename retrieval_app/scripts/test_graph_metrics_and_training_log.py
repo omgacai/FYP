@@ -75,6 +75,25 @@ class GraphMetricsTest(unittest.TestCase):
         self.assertGreater(graph_reward(json.dumps({**REFERENCE, "edges": []}), REFERENCE), 0.0)
 
 
+class TrainingArgumentsCompatTest(unittest.TestCase):
+    def test_warmup_ratio_translated_when_removed(self):
+        from retrieval_app.scripts.train_qwen_graph_lora import make_training_arguments
+
+        class V5Args:  # transformers 5: no warmup_ratio, float warmup_steps
+            def __init__(self, output_dir, warmup_steps=0, learning_rate=1e-4):
+                self.kwargs = {"output_dir": output_dir, "warmup_steps": warmup_steps}
+
+        class V4Args:
+            def __init__(self, output_dir, warmup_ratio=0.0, warmup_steps=0):
+                self.kwargs = {"output_dir": output_dir, "warmup_ratio": warmup_ratio}
+
+        self.assertEqual(make_training_arguments(V5Args, output_dir="o", warmup_ratio=0.03).kwargs["warmup_steps"], 0.03)
+        self.assertEqual(make_training_arguments(V5Args, output_dir="o", warmup_ratio=0.0).kwargs["warmup_steps"], 0)
+        self.assertEqual(make_training_arguments(V4Args, output_dir="o", warmup_ratio=0.03).kwargs["warmup_ratio"], 0.03)
+        with self.assertRaisesRegex(TypeError, "does not accept"):
+            make_training_arguments(V5Args, output_dir="o", not_a_real_arg=1)
+
+
 try:
     import torch  # noqa: F401
     import transformers  # noqa: F401
