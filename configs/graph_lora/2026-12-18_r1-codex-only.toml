@@ -1,0 +1,43 @@
+# Round 1 ablation: Codex labels only, starting from the base model. Compared
+# with r1-s2-codex-replay it shows what stage 1 on CubiCasa adds. It does not
+# depend on stage 1, so it can run at the same time.
+
+[experiment]
+name = "r1-codex-only"
+date = 2026-12-18
+parent = "2026-12-18_r1-s2-codex-replay"
+description = "Ablation: fresh LoRA on Codex adjacency_v1 train only (no CubiCasa stage, no replay)."
+hypothesis = "Scores below r1-s2-codex-replay on Manual20: 75 plans alone are too few."
+task_name = "graph_extraction"
+
+[data]
+dataset_dir = "~/data/qwen_graph_sft/codex_adjacency_v1"
+corpus_root = "~/data/cubicasa5k"
+
+[model]
+name = "Qwen/Qwen3-VL-8B-Instruct"
+max_pixels = 501760
+init_adapter = ""
+
+[lora]
+r = 16
+alpha = 32
+dropout = 0.05
+
+[training]
+epochs = 5
+max_steps = -1
+learning_rate = 2e-4               # fresh adapter: stage-1 rate
+warmup_ratio = 0.05
+per_device_train_batch_size = 1
+gradient_accumulation_steps = 8
+gradient_checkpointing = true
+seed = 20261017
+
+[eval]
+eval_strategy = "epoch"
+save_strategy = "epoch"
+save_total_limit = 2
+
+[output]
+root = "~/outputs/qwen_graph_lora"

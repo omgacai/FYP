@@ -1,0 +1,69 @@
+# Round 2 candidate: r1-s2-codex-replay plus training-time augmentation. Only
+# change from the parent: [augmentation]. Run after round 1, compare with it
+# on Manual20. Each plan appears 4 times per epoch, so epochs are 4x longer.
+
+[experiment]
+name = "r2-s2-codex-replay-aug"
+date = 2026-12-18
+parent = "2026-12-18_r1-s2-codex-replay"
+description = "r1-s2-codex-replay plus Albumentations: flips, 90-degree rotations and colour changes, dataset x4."
+hypothesis = "Flips and rotations make the model rely on icons and layout rather than text and orientation, raising Manual20 edge F1 over r1-s2."
+task_name = "graph_extraction"
+
+[data]
+dataset_dir = "~/data/qwen_graph_sft/codex_adjacency_v1_replay25"
+corpus_root = "~/data/cubicasa5k"   # Codex images live in codex_topology_100/images under it
+
+[model]
+name = "Qwen/Qwen3-VL-8B-Instruct"
+max_pixels = 501760
+init_adapter = "~/outputs/qwen_graph_lora/2026-12-18_r1-s1-cubicasa/adapter"
+
+[training]
+epochs = 3                         # 400 rows / batch 8 = 50 steps per epoch, ~150 steps (about 2.4x r1-s2)
+max_steps = -1
+learning_rate = 1e-4               # half of stage 1: adapt, do not overwrite
+warmup_ratio = 0.05
+per_device_train_batch_size = 4
+gradient_accumulation_steps = 2
+gradient_checkpointing = true
+seed = 20261017
+
+[eval]
+eval_strategy = "epoch"            # 15 val plans; best epoch is kept
+save_strategy = "epoch"
+save_total_limit = 2
+
+[output]
+root = "~/outputs/qwen_graph_lora"
+
+# 4 x the training rows: every plan once unchanged + 3 copies with ONE transform each.
+[augmentation]
+repeats = 4
+seed = 20261218
+
+[[augmentation.transforms]]
+name = "HorizontalFlip"
+percent = 20
+
+[[augmentation.transforms]]
+name = "VerticalFlip"
+percent = 20
+
+[[augmentation.transforms]]
+name = "RandomRotate90"            # 0/90/180/270 at random
+percent = 20
+
+[[augmentation.transforms]]
+name = "RandomBrightnessContrast"
+percent = 15
+params = { brightness_limit = 0.2, contrast_limit = 0.2 }
+
+[[augmentation.transforms]]
+name = "ToGray"
+percent = 10
+
+[[augmentation.transforms]]
+name = "ImageCompression"
+percent = 15
+params = { quality_range = [40, 90] }

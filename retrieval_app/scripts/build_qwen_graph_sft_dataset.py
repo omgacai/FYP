@@ -78,6 +78,24 @@ def load_exclusions(path: Path) -> set[str]:
     return {normalise_identity(item) for item in value}
 
 
+CODEX_SPLIT_MAP = {"train": "train", "validation": "val", "internal_holdout": None}
+
+
+def load_codex_splits(path: Path) -> dict[str, str]:
+    """Codex sample manifest -> {source identity: assigned split}."""
+    manifest = json.loads(path.expanduser().read_text(encoding="utf-8"))
+    records = manifest.get("records") if isinstance(manifest, dict) else None
+    if not isinstance(records, list):
+        raise ValueError(f"{path}: expected a Codex selection manifest with a records list")
+    splits = {}
+    for record in records:
+        split = record.get("assigned_split")
+        if split not in CODEX_SPLIT_MAP:
+            raise ValueError(f"{path}: unexpected assigned_split {split!r}")
+        splits[normalise_identity(record["source_dir"])] = split
+    return splits
+
+
 def normalise_bbox(box: Any, image_size: Any) -> list[float]:
     if not isinstance(box, list) or len(box) != 4 or not all(isinstance(value, (int, float)) for value in box):
         raise ValueError("room bbox_xyxy must contain four numbers")
@@ -309,6 +327,10 @@ def main() -> None:
                         help="Remove rooms (and their edges) whose box's shorter side is below this on the 0-1000 canvas (0 = off).")
     parser.add_argument("--max-box-iou", type=float, default=1.0,
                         help="Exclude plans where two same-storey room boxes overlap with IoU strictly above this (1 = off).")
+    parser.add_argument("--codex-manifest", type=Path,
+                        help="Codex selection manifest: plans it covers follow its split (train -> train, "
+                             "validation -> val, internal_holdout -> kept out as test), so a plan is on the same "
+                             "side in every stage.")
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
     if args.min_rooms < 1:
@@ -331,12 +353,23 @@ def main() -> None:
     source_rows = sorted(read_jsonl(source), key=lambda row: str(row.get("plan_id", "")))
     if args.limit:
         source_rows = source_rows[:args.limit]
+    codex_splits = load_codex_splits(args.codex_manifest) if args.codex_manifest else {}
+    split_changes: Counter[str] = Counter()
     records, excluded, quality_excluded, errors, sliver_removed = [], [], [], [], []
     for row in source_rows:
         identity = row.get("source_identity")
         if isinstance(identity, str) and identity.strip("/") in exclusions:
             excluded.append({"plan_id": row.get("plan_id"), "source_identity": identity, "reason": "explicit_training_exclusion"})
             continue
+        codex_split = codex_splits.get(normalise_identity(identity)) if isinstance(identity, str) else None
+        if codex_split == "internal_holdout":
+            excluded.append({"plan_id": row.get("plan_id"), "source_identity": identity, "reason": "codex_internal_holdout_test"})
+            split_changes["codex_internal_holdout -> excluded"] += 1
+            continue
+        if codex_split:
+            target = CODEX_SPLIT_MAP[codex_split]
+            split_changes[f"codex_{codex_split}: {row.get('split')} -> {target}"] += 1
+            row = {**row, "split": target}
         row, slivers, sliver_edges = drop_sliver_rooms(row, args.min_box_side)
         if slivers:
             sliver_removed.append({"plan_id": row.get("plan_id"), "source_identity": identity,
@@ -366,7 +399,7 @@ def main() -> None:
     write_jsonl(destination / "sliver_rooms_removed.jsonl", sliver_removed)
     metadata = {
         "schema_version": SCHEMA_VERSION,
-        "label_tier": LABEL_TIER,
+        "label_tier": ",".join(sorted({record["provenance"]["label_tier"] for record in records})),
         "source_canonical_corpus": str(source),
         "source_canonical_corpus_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
         "excluded_identities_sha256": hashlib.sha256(args.exclude_identities.expanduser().read_bytes()).hexdigest(),
@@ -375,6 +408,9 @@ def main() -> None:
         "room_types": dict(sorted(Counter(room["type"] for record in records for room in record["target_graph"]["rooms"]).items())),
         "edge_types": dict(sorted(Counter(edge["type"] for record in records for edge in record["target_graph"]["edges"]).items())),
         "manual20_policy": "All identities in --exclude-identities are excluded from training and validation.",
+        "codex_split_alignment": {"codex_manifest": str(args.codex_manifest.expanduser().resolve()) if args.codex_manifest else None,
+                                  "sha256": hashlib.sha256(args.codex_manifest.expanduser().read_bytes()).hexdigest() if args.codex_manifest else None,
+                                  "changes": dict(sorted(split_changes.items()))},
         "quality_filter": {"min_rooms": args.min_rooms, "max_other_outdoor_fraction": args.max_other_outdoor_fraction,
                            "max_other_fraction": args.max_other_fraction, "min_box_side": args.min_box_side,
                            "max_box_iou": args.max_box_iou,

@@ -19,8 +19,10 @@ Two ways to run it:
        python -m retrieval_app.scripts.evaluate_graph_f1 \
            --references val.jsonl --predictions predictions.jsonl --output-dir out/
 
-``--references`` is either SFT JSONL (rows with ``target_graph``) or canonical
-corpus JSONL (rows with ``rooms[].bbox_xyxy`` and ``silver_edges``/``reviewed_edges``).
+``--references`` is SFT JSONL (rows with ``target_graph``), canonical corpus
+JSONL (rows with ``rooms[].bbox_xyxy`` and ``silver_edges``/``reviewed_edges``),
+or the Manual20 ``annotations/`` directory of ``*.graph.json`` gold files (its
+images are read from ``../images/<plan_id>.png`` unless ``--images-dir`` is given).
 ``--predictions`` rows need ``plan_id`` and ``raw_output`` (text) or ``graph`` (object).
 
 Outputs in ``--output-dir``: ``predictions.jsonl`` (when generating),
@@ -45,6 +47,35 @@ from retrieval_app.vlm_graph.graph_metrics import aggregate, lenient_graph, pars
 
 def read_jsonl(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def manual_graph(annotation: dict[str, Any]) -> dict[str, Any]:
+    """Manual20 gold graph (0-1 coordinates, CubiCasa type names) -> SFT target format."""
+    from retrieval_app.scripts.build_qwen_graph_sft_dataset import TYPE_MAP
+
+    rooms = []
+    for node in annotation["nodes"]:
+        x0, y0, x1, y1 = (float(value) * 1000 for value in node["bbox_xyxy"])
+        rooms.append({"id": node["id"], "type": TYPE_MAP[node["type"]], "bbox": [x0, y0, x1, y1]})
+    edges = [{"source": edge["a"], "target": edge["b"], "type": edge["relation"]} for edge in annotation["edges"]]
+    return {"rooms": rooms, "edges": edges}
+
+
+def load_references(path: Path, images_dir: Path | None) -> list[dict[str, Any]]:
+    """SFT/canonical JSONL, or a directory of Manual20 ``*.graph.json`` gold files."""
+    if path.is_file():
+        return read_jsonl(path)
+    files = sorted(path.glob("*.graph.json"))
+    if not files:
+        raise FileNotFoundError(f"{path}: not a JSONL file and has no *.graph.json annotations")
+    images = images_dir or path.parent / "images"
+    rows = []
+    for file in files:
+        annotation = json.loads(file.read_text(encoding="utf-8"))
+        rows.append({"plan_id": annotation["plan_id"], "image_path": str((images / f"{annotation['plan_id']}.png").resolve()),
+                     "target_graph": manual_graph(annotation),
+                     "provenance": {"label_tier": "manual_gold", "source_identity": annotation.get("source_dir")}})
+    return rows
 
 
 def reference_graph(row: dict[str, Any]) -> dict[str, Any]:
@@ -74,15 +105,21 @@ def prediction_graph(row: dict[str, Any]) -> tuple[dict[str, Any] | None, list[s
 
 
 def prompt_messages(row: dict[str, Any], corpus_root: Path) -> list[dict[str, Any]]:
-    """System + user turns from an SFT row, with the image path made absolute."""
+    """System + user turns: the SFT row's own prompt, or the standard graph prompt."""
+    from retrieval_app.scripts.build_qwen_graph_sft_dataset import system_prompt
     from retrieval_app.scripts.train_qwen_graph_lora import resolve_image
 
     messages = row.get("messages")
     if isinstance(messages, list) and messages and messages[-1].get("role") == "assistant":
         messages = messages[:-1]
     if not messages:
-        from retrieval_app.scripts.build_qwen_graph_sft_dataset import make_record
-        messages = make_record({**row, "split": row.get("split") if row.get("split") in {"train", "val"} else "val"})["messages"][:-1]
+        messages = [
+            {"role": "system", "content": system_prompt()},
+            {"role": "user", "content": [
+                {"type": "image", "image": row["image_path"]},
+                {"type": "text", "text": "Parse this floorplan image into the required spatial room graph JSON."},
+            ]},
+        ]
     image = str(resolve_image(row, corpus_root))
     user = messages[-1]
     content = [{**item, "image": image} if item.get("type") == "image" else item for item in user["content"]]
@@ -126,7 +163,9 @@ class Generator:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--references", type=Path, required=True, help="SFT val.jsonl or canonical corpus JSONL")
+    parser.add_argument("--references", type=Path, required=True,
+                        help="SFT val.jsonl, canonical corpus JSONL, or a Manual20 annotations/ directory")
+    parser.add_argument("--images-dir", type=Path, help="Manual20 images (default: <annotations>/../images)")
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--predictions", type=Path, help="Score this file instead of generating")
     parser.add_argument("--corpus-root", type=Path, help="Root for relative image paths (generation only)")
@@ -141,7 +180,7 @@ def main() -> None:
     if not 0 < args.min_iou <= 1:
         parser.error("--min-iou must be in (0, 1]")
 
-    references = read_jsonl(args.references.expanduser())
+    references = load_references(args.references.expanduser(), args.images_dir.expanduser() if args.images_dir else None)
     if args.limit:
         references = references[: args.limit]
     output_dir = args.output_dir.expanduser().resolve()
@@ -152,9 +191,7 @@ def main() -> None:
     if args.predictions:
         predictions = {row["plan_id"]: row for row in read_jsonl(args.predictions.expanduser())}
     else:
-        if args.corpus_root is None:
-            parser.error("--corpus-root is required when generating")
-        corpus_root = args.corpus_root.expanduser().resolve()
+        corpus_root = (args.corpus_root or Path(".")).expanduser().resolve()
         adapter_dir = args.adapter_dir.expanduser().resolve() if args.adapter_dir else None
         if adapter_dir is None and args.model is None:
             args.model = "Qwen/Qwen3-VL-8B-Instruct"
@@ -164,7 +201,7 @@ def main() -> None:
         print(f"[eval] {len(references)} plans, {len(predictions)} already done, {len(todo)} to generate", flush=True)
         generate = Generator(args.model, adapter_dir, args.max_pixels, args.max_new_tokens)
         (output_dir / "eval_config.json").write_text(json.dumps({
-            "references": str(args.references.expanduser().resolve()), "adapter_dir": str(adapter_dir) if adapter_dir else None,
+            "references": str(args.references.expanduser().resolve()), "references_count": len(references), "adapter_dir": str(adapter_dir) if adapter_dir else None,
             "model": generate.model_name, "max_pixels": args.max_pixels, "max_new_tokens": args.max_new_tokens,
             "min_iou": args.min_iou, "decoding": "greedy",
         }, indent=2) + "\n", encoding="utf-8")

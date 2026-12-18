@@ -14,3 +14,6 @@ pydantic>=2.0
 peft>=0.17,<0.19
 datasets
 tensorboard
+# Training-time augmentation ([augmentation] in the TOML). 2.0.8 is the last MIT
+# release; the renamed fork "albumentationsx" is AGPL, so do not swap to it.
+albumentations==2.0.8

@@ -7,6 +7,7 @@
 #   GRAPH_EVAL_OUT=~/outputs/graph_eval/<run>-val \
 #   sbatch slurm/eval_graph_f1.sbatch [--limit 200]
 #
+# Manual20: GRAPH_REFERENCES=~/data/manual20_graph_gold/annotations (images in ../images).
 # Leave GRAPH_ADAPTER_DIR unset for the zero-shot base model. A checkpoint-N
 # directory works as GRAPH_ADAPTER_DIR too. If the job stops, resubmit the same
 # command with --resume: finished plans in predictions.jsonl are skipped.
@@ -15,7 +16,9 @@
 #SBATCH --partition=gpu
 #SBATCH --gres=gpu:a100-80:1
 # xgpj0 is an ARM node; the x86 env and PyTorch wheels cannot run there.
-#SBATCH --exclude=xgpj0
+# xgpi0: three different CUDA failures there on 2026-12-18 (jobs 1356680,
+# 1364665, 1364878); remove once SoC confirms the GPU is fixed.
+#SBATCH --exclude=xgpj0,xgpi0
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=48G
 #SBATCH --time=06:00:00
@@ -29,13 +32,13 @@ REPO_DIR="${REPO_DIR:-$PROJECT_DIR/FYP}"
 VENV_DIR="${VENV_DIR:-$HOME/envs/qwen-a100-cu121}"
 CACHE_ROOT="${CACHE_ROOT:-$HOME/models}"
 CUBICASA_ROOT="${CUBICASA_ROOT:-$HOME/data/cubicasa5k}"
-GRAPH_REFERENCES="${GRAPH_REFERENCES:?Set GRAPH_REFERENCES to an SFT val.jsonl or canonical corpus JSONL}"
+GRAPH_REFERENCES="${GRAPH_REFERENCES:?Set GRAPH_REFERENCES to an SFT val.jsonl, canonical JSONL or Manual20 annotations/ dir}"
 GRAPH_EVAL_OUT="${GRAPH_EVAL_OUT:?Set GRAPH_EVAL_OUT to a fresh output directory}"
 GRAPH_ADAPTER_DIR="${GRAPH_ADAPTER_DIR:-}"
 
 [[ "$(uname -m)" == "x86_64" ]] || { echo "Qwen environment requires x86_64" >&2; exit 2; }
 [[ -f "$VENV_DIR/.ready" ]] || { echo "Missing ready marker: $VENV_DIR/.ready" >&2; exit 2; }
-[[ -f "$GRAPH_REFERENCES" ]] || { echo "Missing references: $GRAPH_REFERENCES" >&2; exit 2; }
+[[ -e "$GRAPH_REFERENCES" ]] || { echo "Missing references: $GRAPH_REFERENCES" >&2; exit 2; }
 
 mkdir -p "$REPO_DIR/slurm/logs" "$CACHE_ROOT/huggingface"
 export HF_HOME="$CACHE_ROOT/huggingface" TOKENIZERS_PARALLELISM=false PYTHONUNBUFFERED=1

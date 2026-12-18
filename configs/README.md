@@ -156,6 +156,29 @@ data paths; defaults are in `TEMPLATE.toml` (and `DEFAULTS` in
 | `[eval]` | `eval_strategy`, `save_strategy` (`steps`/`epoch`, keep them equal), `eval_steps`, `save_steps`, `save_total_limit` |
 | `[logging]` | `steps` |
 | `[output]` | `root` |
+| `[augmentation]` | optional: `repeats` or `target_rows`, `seed`, and `[[augmentation.transforms]]` entries with `name`, `percent`, `params` (see below) |
+
+### Augmentation
+
+`[augmentation]` grows the training set with Albumentations transforms;
+validation is never augmented. Set the size with `repeats` (4 = every plan once
+unchanged + 3 augmented copies) or `target_rows` (total training rows). Each
+augmented copy gets exactly one transform; `percent` is each transform's share
+of the copies and the percents must add up to 100. `params` are the
+Albumentations arguments (leave out `p`). Room boxes and the R1..Rn numbering
+are updated to match the transformed image.
+
+Allowed: any pixel-only transform (`RandomBrightnessContrast`, `ToGray`,
+`ImageCompression`, `GaussianBlur`, `GaussNoise`, ...) and the exact geometric
+ones `HorizontalFlip`, `VerticalFlip`, `RandomRotate90`, `Transpose`,
+`D4`/`SquareSymmetry`. Crops, `Rotate`, `Affine` and the like are rejected:
+axis-aligned room boxes cannot follow them. A misspelled transform or
+parameter fails the dry run. The run writes the row counts per transform to
+`augmentation.json`. Example: `graph_lora/2026-12-18_r2-s2-codex-replay-aug.toml`;
+every option is in `TEMPLATE.toml`.
+
+Augmented rows lengthen each epoch (`repeats = 4` makes it 4x longer), so
+lower `epochs` to keep the step count comparable.
 
 GPU type and time limit are Slurm settings, not config keys: pass them on the
 `sbatch` line (`--gres=gpu:h100-96:1 --time=08:00:00`).

@@ -262,6 +262,9 @@ def accuracy_trainer_class() -> Any:
 class RasterSftCollator:
     processor: Any
     corpus_root: Path
+    # {transform name: albumentations.Compose}; rows carrying "augmentation"
+    # get that transform applied to the image and the target graph.
+    augmenters: dict[str, Any] | None = None
 
     def __call__(self, features: list[dict[str, Any]]) -> dict[str, Any]:
         """Collate one or more image/chat records with right padding.
@@ -286,8 +289,18 @@ class RasterSftCollator:
             image_indices = [index for index, item in enumerate(user_content) if item.get("type") == "image"]
             if image_indices:
                 image_path = resolve_image(record, self.corpus_root)
+                image_value: Any = str(image_path)
+                name = record.get("augmentation")
+                if name:
+                    from PIL import Image
+                    from retrieval_app.vlm_graph.augment import apply, target_text
+                    if not self.augmenters or name not in self.augmenters:
+                        raise ValueError(f"{record.get('sample_id')}: no augmenter configured for {name!r}")
+                    with Image.open(image_path) as image:
+                        image_value, graph = apply(self.augmenters[name], image, json.loads(assistant))
+                    assistant = target_text(graph)
                 for index in image_indices:
-                    user_content[index] = {**user_content[index], "image": str(image_path)}
+                    user_content[index] = {**user_content[index], "image": image_value}
             image_messages[-1] = {**image_messages[-1], "content": user_content}
             image_inputs, video_inputs = process_vision_info(image_messages)
             prompt_text = self.processor.apply_chat_template(image_messages, tokenize=False, add_generation_prompt=True)
@@ -430,6 +443,7 @@ def main() -> None:
             **experiment["experiment"], "run_name": experiment["run_name"],
             "config_path": str(Path(config_path).resolve()), "git_commit": git_commit(), "argv": sys.argv[1:],
         }
+    augmentation_spec = experiment.get("augmentation") if experiment else None
     if args.dry_run:
         resolved = {key: (str(value) if isinstance(value, Path) else value) for key, value in vars(args).items()}
         checks = {
@@ -437,6 +451,15 @@ def main() -> None:
             "val.jsonl exists": (args.dataset_dir.expanduser() / "val.jsonl").is_file(),
             "corpus_root exists": args.corpus_root.expanduser().is_dir(),
         }
+        if augmentation_spec:
+            from retrieval_app.vlm_graph.augment import AugmentationError, build_transforms, expand_rows
+            try:
+                build_transforms(augmentation_spec)
+                train_file = args.dataset_dir.expanduser() / "train.jsonl"
+                plans = sum(1 for line in train_file.open() if line.strip()) if train_file.is_file() else 0
+                checks["augmentation"] = expand_rows([{"plan_id": i} for i in range(plans)], augmentation_spec)[1]
+            except (AugmentationError, ImportError) as error:
+                checks["augmentation"] = f"ERROR: {error}"
         if resume_checkpoint is None:
             checks["output_dir is fresh"] = not output_dir.exists()
         else:
@@ -466,7 +489,19 @@ def main() -> None:
         user_content = messages[1].get("content", []) if isinstance(messages, list) and len(messages) > 1 else []
         if any(isinstance(item, dict) and item.get("type") == "image" for item in user_content):
             resolve_image(record, corpus_root)
+    augmenters, augmentation_summary = None, None
+    if augmentation_spec:
+        from retrieval_app.vlm_graph.augment import build_transforms, expand_rows
+        augmenters = build_transforms(augmentation_spec)
+        train_rows, augmentation_summary = expand_rows(train_rows, augmentation_spec)
     output_dir.mkdir(parents=True, exist_ok=resuming_in_place)
+    if augmentation_summary:
+        import albumentations
+        (output_dir / "augmentation.json").write_text(json.dumps(
+            {**augmentation_summary, "albumentations": albumentations.__version__, "spec": augmentation_spec},
+            indent=2) + "\n", encoding="utf-8")
+        print(f"== augmentation {augmentation_summary['plans']} plans -> {augmentation_summary['rows']} training rows "
+              f"{augmentation_summary['per_transform']}", flush=True)
     init_adapter = args.init_adapter.expanduser().resolve() if args.init_adapter else None
     if not resuming_in_place:
         if config_path:
@@ -475,6 +510,7 @@ def main() -> None:
             "experiment": experiment_record, "output_dir": str(output_dir),
             "dataset_dir": str(dataset_dir), "corpus_root": str(corpus_root),
             "train_records": len(train_rows), "val_records": len(val_rows),
+            "augmentation": augmentation_summary,
             "resolved_args": {key: (str(value) if isinstance(value, Path) else value) for key, value in vars(args).items()},
             "init_adapter": str(init_adapter) if init_adapter else None,
             "resumed_from_other_run": str(resume_checkpoint) if resume_checkpoint else None,
@@ -529,7 +565,7 @@ def main() -> None:
         dataloader_num_workers=args.dataloader_num_workers,
         gradient_checkpointing=args.gradient_checkpointing,
     )
-    collator = RasterSftCollator(processor=processor, corpus_root=corpus_root)
+    collator = RasterSftCollator(processor=processor, corpus_root=corpus_root, augmenters=augmenters)
     trainer = accuracy_trainer_class()(
         model=model, args=training_args, train_dataset=train_rows, eval_dataset=val_rows,
         data_collator=collator, compute_metrics=token_accuracy,

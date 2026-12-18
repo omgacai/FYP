@@ -9,7 +9,9 @@
 #SBATCH --mem=24G
 #SBATCH --gres=gpu:a100-80:1
 # xgpj0 is an ARM node; the x86 env and PyTorch wheels cannot run there.
-#SBATCH --exclude=xgpj0
+# xgpi0: three different CUDA failures there on 2026-12-18 (jobs 1356680,
+# 1364665, 1364878); remove once SoC confirms the GPU is fixed.
+#SBATCH --exclude=xgpj0,xgpi0
 #SBATCH --output=slurm/logs/%x-%j.out
 #SBATCH --error=slurm/logs/%x-%j.err
 

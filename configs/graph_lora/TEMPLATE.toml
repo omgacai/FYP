@@ -54,3 +54,41 @@ steps = 1                          # print a [train] line every N optimizer step
 
 [output]
 root = "~/outputs/qwen_graph_lora" # run goes to <root>/<this file's name>
+
+# Optional: training-time augmentation with Albumentations (training rows only;
+# validation is never augmented). Leave the whole section out for none.
+#
+# Dataset size: set ONE of
+#   repeats = 4          -> 4 x the training plans: every plan once unchanged
+#                           + 3 augmented copies (repeats may be fractional, e.g. 1.5)
+#   target_rows = 1000   -> exactly this many training rows (>= number of plans)
+# Each augmented copy gets exactly ONE transform. "percent" is that transform's
+# share of the augmented copies; the percents must add up to 100.
+# "name" is any Albumentations class; "params" are its arguments (not p).
+# Allowed: pixel-only transforms (colour, blur, noise, compression, ToGray, ...)
+# and the exact geometric ones HorizontalFlip, VerticalFlip, RandomRotate90,
+# Transpose, D4/SquareSymmetry. Room boxes and R1..Rn numbering are updated to
+# match. Crops, Rotate(limit=...), Affine, Perspective etc. are rejected
+# because axis-aligned boxes cannot follow them exactly.
+#
+# [augmentation]
+# repeats = 4
+# seed = 20261218
+#
+# [[augmentation.transforms]]
+# name = "HorizontalFlip"
+# percent = 25
+#
+# [[augmentation.transforms]]
+# name = "RandomRotate90"
+# percent = 25
+#
+# [[augmentation.transforms]]
+# name = "RandomBrightnessContrast"
+# percent = 25
+# params = { brightness_limit = 0.2, contrast_limit = 0.2 }
+#
+# [[augmentation.transforms]]
+# name = "ImageCompression"
+# percent = 25
+# params = { quality_range = [40, 90] }

@@ -29,6 +29,9 @@ SFT_MAX_OTHER_OUTDOOR_FRACTION="${SFT_MAX_OTHER_OUTDOOR_FRACTION:-1.0}"
 SFT_MAX_OTHER_FRACTION="${SFT_MAX_OTHER_FRACTION:-0.5}"
 SFT_MIN_BOX_SIDE="${SFT_MIN_BOX_SIDE:-5}"
 SFT_MAX_BOX_IOU="${SFT_MAX_BOX_IOU:-0.95}"
+# Optional: Codex selection manifest. Plans in the Codex sample follow its split
+# (train -> train, validation -> val, internal_holdout -> kept out as test).
+CODEX_MANIFEST="${CODEX_MANIFEST:-}"
 
 SOURCE_MANIFEST="$DERIVED_ROOT/source_manifest.jsonl"
 ENRICHED_MANIFEST="$DERIVED_ROOT/cubigraph_manifest.jsonl"
@@ -40,6 +43,7 @@ CANONICAL_CORPUS="$DERIVED_ROOT/canonical.jsonl"
 [[ -d "$CUBICASA_ROOT" ]] || { echo "Missing CubiCasa root: $CUBICASA_ROOT" >&2; exit 2; }
 [[ -d "$CUBIGRAPH_REPO" ]] || { echo "Missing CubiGraph repository: $CUBIGRAPH_REPO" >&2; exit 2; }
 [[ -f "$EXCLUSIONS" ]] || { echo "Missing Manual20 exclusions: $EXCLUSIONS" >&2; exit 2; }
+[[ -z "$CODEX_MANIFEST" || -f "$CODEX_MANIFEST" ]] || { echo "Missing Codex manifest: $CODEX_MANIFEST" >&2; exit 2; }
 
 mkdir -p "$REPO_DIR/slurm/logs" "$DERIVED_ROOT"
 source "$VENV_DIR/bin/activate"
@@ -76,7 +80,8 @@ if [[ ! -f "$SFT_OUT/dataset_manifest.json" ]]; then
     --output-dir "$SFT_OUT" --min-rooms "$SFT_MIN_ROOMS" \
     --max-other-outdoor-fraction "$SFT_MAX_OTHER_OUTDOOR_FRACTION" \
     --max-other-fraction "$SFT_MAX_OTHER_FRACTION" --min-box-side "$SFT_MIN_BOX_SIDE" \
-    --max-box-iou "$SFT_MAX_BOX_IOU"
+    --max-box-iou "$SFT_MAX_BOX_IOU" \
+    ${CODEX_MANIFEST:+--codex-manifest "$CODEX_MANIFEST"}
 fi
 
 # Provenance: what code, inputs and settings produced this dataset. Written to

@@ -123,9 +123,19 @@ def load_experiment_config(path: Path) -> dict[str, Any]:
     if not experiment.get("description"):
         raise ConfigError(f"{path.name}: [experiment].description is required; say what this run tests")
 
+    augmentation = raw.get("augmentation")
+    if augmentation is not None:
+        from retrieval_app.vlm_graph.augment import AugmentationError, validate_spec
+        try:
+            validate_spec(augmentation)
+        except AugmentationError as error:
+            raise ConfigError(f"{path.name}: {error}") from error
+
     defaults: dict[str, Any] = {}
     unknown: list[str] = []
     for section, values in raw.items():
+        if section == "augmentation":
+            continue
         if not isinstance(values, dict):
             unknown.append(section)
             continue
@@ -140,7 +150,7 @@ def load_experiment_config(path: Path) -> dict[str, Any]:
                 value = expand_path(value) if value else None
             defaults[dest] = value
     if unknown:
-        allowed = sorted(f"{s}.{k}" for s, k in [*FIELD_MAP, *METADATA_KEYS])
+        allowed = sorted(f"{s}.{k}" for s, k in [*FIELD_MAP, *METADATA_KEYS]) + ["augmentation (table)"]
         raise ConfigError(f"{path.name}: unknown keys {unknown}. Allowed: {allowed}")
 
     output_root = raw.get("output", {}).get("root")
@@ -149,5 +159,6 @@ def load_experiment_config(path: Path) -> dict[str, Any]:
         "experiment": {**experiment, "date": date},
         "output_root": expand_path(output_root) if output_root else None,
         "defaults": defaults,
+        "augmentation": augmentation,
         "raw": raw,
     }

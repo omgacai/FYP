@@ -1,0 +1,38 @@
+# Round 1, stage 2: continue the stage-1 adapter on Codex labels (door/open
+# edges plus the exhaustive adjacent_to pass) with 25% CubiCasa replay so the
+# stage-1 skills are not forgotten. Validation is Codex-only.
+
+[experiment]
+name = "r1-s2-codex-replay"
+date = 2026-12-18
+parent = "2026-12-18_r1-s1-cubicasa"
+description = "Stage 2: continue r1-s1 on Codex adjacency_v1 train (75 plans) + 25% CubiCasa replay, lower LR."
+hypothesis = "Codex labels raise edge F1 on Manual20 over stage 1 alone, mainly adjacent_to and open_connected."
+task_name = "graph_extraction"
+
+[data]
+dataset_dir = "~/data/qwen_graph_sft/codex_adjacency_v1_replay25"
+corpus_root = "~/data/cubicasa5k"   # Codex images live in codex_topology_100/images under it
+
+[model]
+name = "Qwen/Qwen3-VL-8B-Instruct"
+max_pixels = 501760
+init_adapter = "~/outputs/qwen_graph_lora/2026-12-18_r1-s1-cubicasa/adapter"
+
+[training]
+epochs = 5                         # 100 rows / batch 8 = ~13 steps per epoch, ~65 steps
+max_steps = -1
+learning_rate = 1e-4               # half of stage 1: adapt, do not overwrite
+warmup_ratio = 0.05
+per_device_train_batch_size = 1
+gradient_accumulation_steps = 8
+gradient_checkpointing = true
+seed = 20261017
+
+[eval]
+eval_strategy = "epoch"            # 15 val plans; best epoch is kept
+save_strategy = "epoch"
+save_total_limit = 2
+
+[output]
+root = "~/outputs/qwen_graph_lora"

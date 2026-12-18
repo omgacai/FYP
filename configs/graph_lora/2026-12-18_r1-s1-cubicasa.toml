@@ -1,0 +1,44 @@
+# Round 1, stage 1: LoRA on the CubiCasa silver corpus (source-SVG rooms,
+# CubiGraph edges). The corpus follows the Codex split for the 100 Codex plans
+# (Codex val -> val, Codex holdout -> left out) and excludes Manual20, so no
+# stage-2 evaluation image is ever trained on. See ROUND1_TRAINING_PLAN.md.
+
+[experiment]
+name = "r1-s1-cubicasa"
+date = 2026-12-18
+parent = "2026-12-07_graph-lora-baseline"
+description = "Stage 1: image -> graph LoRA on CubiCasa silver labels, split aligned with the Codex split."
+hypothesis = "Beats zero-shot Qwen3-VL on room and edge F1 on Manual20 and Codex val."
+task_name = "graph_extraction"
+
+[data]
+dataset_dir = "~/data/qwen_graph_sft/cubicasa_round1"
+corpus_root = "~/data/cubicasa5k"
+
+[model]
+name = "Qwen/Qwen3-VL-8B-Instruct"
+max_pixels = 501760
+init_adapter = ""
+
+[lora]
+r = 16
+alpha = 32
+dropout = 0.05
+
+[training]
+epochs = 3
+max_steps = -1
+learning_rate = 2e-4
+warmup_ratio = 0.03
+per_device_train_batch_size = 1
+gradient_accumulation_steps = 16   # effective batch 16
+gradient_checkpointing = true      # without it the smoke run ran out of memory on a100-80
+seed = 20261017
+
+[eval]
+eval_strategy = "epoch"            # validation loss/accuracy once per epoch (3 points)
+save_strategy = "epoch"            # a stopped run restarts from the last finished epoch
+save_total_limit = 2
+
+[output]
+root = "~/outputs/qwen_graph_lora"
