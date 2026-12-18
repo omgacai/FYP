@@ -305,7 +305,12 @@ class RasterSftCollator:
         if pad_token_id is None:
             pad_token_id = self.processor.tokenizer.eos_token_id
         batch: dict[str, Any] = {}
-        for key in ("input_ids", "attention_mask", "mm_token_type_ids", "labels"):
+        # transformers 5.x processors also return mm_token_type_ids (image/text
+        # token kinds); 4.57.x processors and models do not use it.
+        token_keys = ["input_ids", "attention_mask", "labels"]
+        if all("mm_token_type_ids" in row for row in rows):
+            token_keys.insert(2, "mm_token_type_ids")
+        for key in token_keys:
             padded = []
             for row in rows:
                 value = row[key]

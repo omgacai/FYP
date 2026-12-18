@@ -1,8 +1,8 @@
 # Install after PyTorch is present in the persistent A100 environment.
 # Deliberately exclude torch/torchvision: never download CUDA PyTorch on xlogin.
-# Qwen3-VL needs 4.57+. transformers 5.x requires torch >= 2.5 at minimum and
-# crashed Qwen3-VL training on our torch 2.5.1 (device-side assert in
-# masked_scatter, 2026-12-18); keep 4.57.x until torch is upgraded too.
+# Qwen3-VL needs 4.57+. October 2026 runs used an early 5.x; 5.16.1 (whose
+# minimum torch is our 2.5.1) crashed Qwen3-VL training with a device-side
+# assert in masked_scatter on 2026-12-18. Hold 4.57.x until torch is upgraded.
 transformers>=4.57.0,<5
 accelerate
 qwen-vl-utils
