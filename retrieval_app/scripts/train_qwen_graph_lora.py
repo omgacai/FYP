@@ -445,7 +445,9 @@ def main() -> None:
         return
 
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+    import peft
     import torch
+    import transformers
     from peft import LoraConfig, PeftModel, TaskType, get_peft_model
     from transformers import AutoProcessor, PrinterCallback, Qwen3VLForConditionalGeneration, TrainingArguments, set_seed
 
@@ -472,11 +474,13 @@ def main() -> None:
             "init_adapter": str(init_adapter) if init_adapter else None,
             "resumed_from_other_run": str(resume_checkpoint) if resume_checkpoint else None,
             "tensorboard_dir": str(output_dir / "tensorboard"),
-            "torch": torch.__version__, "cuda_device": torch.cuda.get_device_name(0),
+            "torch": torch.__version__, "transformers": transformers.__version__, "peft": peft.__version__,
+            "cuda_device": torch.cuda.get_device_name(0),
         }, indent=2) + "\n", encoding="utf-8")
     append_jsonl(output_dir / "jobs.jsonl", {
         "event": "start", "time": utc_now(), "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
         "host": socket.gethostname(), "gpu": torch.cuda.get_device_name(0), "git_commit": git_commit(),
+        "torch": torch.__version__, "transformers": transformers.__version__, "peft": peft.__version__,
         "argv": sys.argv[1:], "resume_from": str(resume_checkpoint) if resume_checkpoint else None,
     })
     print(f"== run dir      {output_dir}\n"
